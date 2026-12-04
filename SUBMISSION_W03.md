@@ -97,11 +97,19 @@ uvicorn app.main:app --port 8000   # mở http://127.0.0.1:8000/docs
 
 ## 7. Demo link
 
-[ĐIỀN]
+Demo chạy local trên máy học viên (không có bản public):
+http://127.0.0.1:8000/docs — trang thử trực tiếp endpoint
+POST /search. Cách chạy: bật container db (`docker compose up -d db`
+ở gốc kit), rồi trong thư mục w3-starter chạy
+`uvicorn app.main:app --port 8000`.
 
 ## 8. PR link
 
-[ĐIỀN]
+Branch nộp bài: https://github.com/thudoanct/tma-ai-engineering-fast-track/tree/week3
+(commit 45af1de trên main:
+https://github.com/thudoanct/tma-ai-engineering-fast-track/commit/45af1de).
+Tạo PR từ branch week3:
+https://github.com/thudoanct/tma-ai-engineering-fast-track/pull/new/week3
 
 ## 9. Next action
 
