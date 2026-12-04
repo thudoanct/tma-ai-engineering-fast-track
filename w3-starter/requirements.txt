@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+openai>=1.90
+pydantic>=2
+httpx
+python-dotenv
+psycopg[binary]
+pypdf
+pytest
