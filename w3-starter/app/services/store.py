@@ -49,6 +49,11 @@ class PgVectorStore:
                         embedding vector({EMBEDDING_DIM}) NOT NULL
                     )"""
                 )
+                # Bản nâng cấp: thêm cột content_hash cho DB đã tạo từ
+                # trước (phục vụ bỏ qua chunk chưa đổi khi ingest lại).
+                cur.execute(
+                    "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS content_hash TEXT"
+                )
             conn.commit()
 
     def clear_project(self, project_id: str) -> int:
@@ -66,16 +71,39 @@ class PgVectorStore:
                     cur.execute(
                         """INSERT INTO chunks
                            (chunk_id, document_id, project_id, text,
-                            start_char, end_char, embedding)
-                           VALUES (%s, %s, %s, %s, %s, %s, %s::vector)
+                            start_char, end_char, embedding, content_hash)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s::vector, %s)
                            ON CONFLICT (chunk_id) DO UPDATE SET
                              text = EXCLUDED.text,
-                             embedding = EXCLUDED.embedding""",
+                             embedding = EXCLUDED.embedding,
+                             content_hash = EXCLUDED.content_hash""",
                         (ch["chunk_id"], ch["document_id"], ch["project_id"],
-                         ch["text"], ch["start_char"], ch["end_char"], emb),
+                         ch["text"], ch["start_char"], ch["end_char"], emb,
+                         ch.get("content_hash")),
                     )
             conn.commit()
         return len(chunks)
+
+    def document_hashes(self, document_id: str) -> dict:
+        """{chunk_id: content_hash} của các chunk đang có của 1 tài liệu."""
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT chunk_id, content_hash FROM chunks WHERE document_id = %s",
+                    (document_id,),
+                )
+                return {r[0]: r[1] for r in cur.fetchall()}
+
+    def delete_chunks(self, chunk_ids: list[str]) -> int:
+        if not chunk_ids:
+            return 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM chunks WHERE chunk_id = ANY(%s)",
+                            (chunk_ids,))
+                n = cur.rowcount
+            conn.commit()
+        return n
 
     def search(self, query_embedding: list[float], project_id: str,
                top_k: int = 5) -> list[dict]:
@@ -98,6 +126,24 @@ class FakeStore:
 
     def __init__(self, chunks: list[dict], embeddings: list[list[float]]):
         self._items = list(zip(chunks, embeddings))
+
+    def insert_chunks(self, chunks: list[dict], embeddings: list[list[float]]) -> int:
+        by_id = {c["chunk_id"]: (c, e) for c, e in self._items}
+        for ch, emb in zip(chunks, embeddings):
+            by_id[ch["chunk_id"]] = (ch, emb)
+        self._items = list(by_id.values())
+        return len(chunks)
+
+    def document_hashes(self, document_id: str) -> dict:
+        return {c["chunk_id"]: c.get("content_hash")
+                for c, _ in self._items if c["document_id"] == document_id}
+
+    def delete_chunks(self, chunk_ids: list[str]) -> int:
+        before = len(self._items)
+        drop = set(chunk_ids)
+        self._items = [(c, e) for c, e in self._items
+                       if c["chunk_id"] not in drop]
+        return before - len(self._items)
 
     def search(self, query_embedding: list[float], project_id: str,
                top_k: int = 5) -> list[dict]:

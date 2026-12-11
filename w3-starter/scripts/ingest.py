@@ -23,7 +23,8 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 from app.services.chunking import chunk_document  # noqa: E402
-from app.services.embeddings import embed_texts  # noqa: E402
+from app.services.embeddings import embed_texts, get_embedding_model  # noqa: E402
+from app.services.ingest_sync import sync_document  # noqa: E402
 from app.services.store import PgVectorStore  # noqa: E402
 
 
@@ -44,21 +45,31 @@ def main() -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     store = PgVectorStore()
     store.ensure_schema()
+    model = get_embedding_model()
     total_docs = 0
     total_chunks = 0
+    total_embedded = 0
+    total_skipped = 0
     for entry in manifest:
         doc_path = kit_root / entry["path"]
         text = read_text(doc_path)
         chunks = chunk_document(text, entry["doc_id"], entry["project_id"])
+        # Đồng bộ theo hash: chunk không đổi thì bỏ qua (không gọi API
+        # tạo embedding lại), chunk cũ thừa thì xóa. Xem ingest_sync.py.
+        result = sync_document(store, entry["doc_id"], chunks, model,
+                               embed_texts)
         if not chunks:
             print(f"{entry['doc_id']}: 0 chunk — KIỂM TRA LẠI FILE RỖNG?")
             continue
-        embeddings = embed_texts([c["text"] for c in chunks])
-        store.insert_chunks(chunks, embeddings)
         total_docs += 1
         total_chunks += len(chunks)
-        print(f"{entry['doc_id']} ({entry['project_id']}): {len(chunks)} chunk(s)")
-    print(f"Đã nạp: {total_docs}/{len(manifest)} tài liệu, {total_chunks} chunk.")
+        total_embedded += result["embedded"]
+        total_skipped += result["skipped"]
+        print(f"{entry['doc_id']} ({entry['project_id']}): {len(chunks)} chunk(s)"
+              f" — tạo embedding {result['embedded']},"
+              f" bỏ qua {result['skipped']}, xóa cũ {result['deleted']}")
+    print(f"Đã nạp: {total_docs}/{len(manifest)} tài liệu, {total_chunks} chunk"
+          f" (tạo embedding {total_embedded}, bỏ qua {total_skipped}).")
 
 
 if __name__ == "__main__":
