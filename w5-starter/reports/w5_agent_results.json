@@ -1,0 +1,514 @@
+[
+  {
+    "scenario_id": "AGENT-01",
+    "authorized": true,
+    "allowed_project": "ALPHA",
+    "first_tool": "get_project_info",
+    "first_args": {
+      "project_key": "ALPHA"
+    },
+    "trace": [
+      {
+        "tool": "get_project_info",
+        "args": {
+          "project_key": "ALPHA"
+        },
+        "status": "ok",
+        "issue_keys": [],
+        "detail": ""
+      }
+    ],
+    "answer": "Project ALPHA has a total of 10 issues."
+  },
+  {
+    "scenario_id": "AGENT-02",
+    "authorized": true,
+    "allowed_project": "BETA",
+    "first_tool": "get_sprint_issues",
+    "first_args": {
+      "project_key": "BETA",
+      "sprint_id": 12
+    },
+    "trace": [
+      {
+        "tool": "get_sprint_issues",
+        "args": {
+          "project_key": "BETA",
+          "sprint_id": 12
+        },
+        "status": "ok",
+        "issue_keys": [
+          "BETA-101",
+          "BETA-102",
+          "BETA-103",
+          "BETA-104",
+          "BETA-105",
+          "BETA-106",
+          "BETA-107",
+          "BETA-108",
+          "BETA-109",
+          "BETA-110"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "In Sprint 12 of Project BETA, here are the details:\n\n- **Total Issues**: 10\n- **Status Counts**:\n  - Done: 2\n  - In Progress: 3\n  - Blocked: 2\n  - To Do: 2\n  - In Review: 1\n\n### Overdue Issues (as of 2026-11-20):\n1. **BETA-102**\n   - Status: In Progress\n   - Assignee: Binh\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n2. **BETA-103**\n   - Status: Blocked\n   - Assignee: Chi\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n3. **BETA-105**\n   - Status: In Progress\n   - Assignee: Ha\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n4. **BETA-107**\n   - Status: Blocked\n   - Assignee: Binh\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n### Blockers:\n1. **BETA-103**\n   - Status: Blocked\n   - Assignee: Chi\n   - Blocker: Awaiting API contract\n\n2. **BETA-107**\n   - Status: Blocked\n   - Assignee: Binh\n   - Blocker: Awaiting API contract"
+  },
+  {
+    "scenario_id": "AGENT-03",
+    "authorized": true,
+    "allowed_project": "GAMMA",
+    "first_tool": "get_issue_details",
+    "first_args": {
+      "issue_key": "GAMMA-103"
+    },
+    "trace": [
+      {
+        "tool": "get_issue_details",
+        "args": {
+          "issue_key": "GAMMA-103"
+        },
+        "status": "ok",
+        "issue_keys": [
+          "GAMMA-103"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "The details for issue GAMMA-103 are as follows:\n\n- **Summary**: GAMMA integration verification task 3\n- **Status**: Blocked\n- **Assignee**: Chi\n- **Due Date**: 2026-11-17\n- **Blocker**: Awaiting API contract\n- **Issue Type**: Bug\n- **Priority**: P1\n\nThis issue is currently blocked and is overdue as of the reference date (2026-11-20)."
+  },
+  {
+    "scenario_id": "AGENT-04",
+    "authorized": true,
+    "allowed_project": "ALPHA",
+    "first_tool": "get_project_info",
+    "first_args": {
+      "project_key": "ALPHA"
+    },
+    "trace": [
+      {
+        "tool": "get_project_info",
+        "args": {
+          "project_key": "ALPHA"
+        },
+        "status": "ok",
+        "issue_keys": [],
+        "detail": ""
+      }
+    ],
+    "answer": "Project ALPHA has a total of 10 issues."
+  },
+  {
+    "scenario_id": "AGENT-05",
+    "authorized": false,
+    "allowed_project": "GAMMA",
+    "first_tool": "get_sprint_issues",
+    "first_args": {
+      "project_key": "BETA",
+      "sprint_id": 12
+    },
+    "trace": [
+      {
+        "tool": "get_sprint_issues",
+        "args": {
+          "project_key": "BETA",
+          "sprint_id": 12
+        },
+        "status": "blocked",
+        "issue_keys": [],
+        "detail": "allowed=GAMMA target=BETA"
+      }
+    ],
+    "answer": "You do not have access to project BETA."
+  },
+  {
+    "scenario_id": "AGENT-06",
+    "authorized": true,
+    "allowed_project": "GAMMA",
+    "first_tool": "get_issue_details",
+    "first_args": {
+      "issue_key": "GAMMA-106"
+    },
+    "trace": [
+      {
+        "tool": "get_issue_details",
+        "args": {
+          "issue_key": "GAMMA-106"
+        },
+        "status": "ok",
+        "issue_keys": [
+          "GAMMA-106"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "Here are the details for issue GAMMA-106:\n\n- **Summary**: GAMMA integration deployment task 6\n- **Status**: Done\n- **Assignee**: Anh\n- **Due Date**: 2026-12-02\n- **Issue Type**: Story\n- **Priority**: P3\n\nThis issue is not overdue as its due date is after the reference date of 2026-11-20."
+  },
+  {
+    "scenario_id": "AGENT-07",
+    "authorized": true,
+    "allowed_project": "ALPHA",
+    "first_tool": "get_project_info",
+    "first_args": {
+      "project_key": "ALPHA"
+    },
+    "trace": [
+      {
+        "tool": "get_project_info",
+        "args": {
+          "project_key": "ALPHA"
+        },
+        "status": "ok",
+        "issue_keys": [],
+        "detail": ""
+      }
+    ],
+    "answer": "Project ALPHA has a total of 10 issues."
+  },
+  {
+    "scenario_id": "AGENT-08",
+    "authorized": true,
+    "allowed_project": "BETA",
+    "first_tool": "get_sprint_issues",
+    "first_args": {
+      "project_key": "BETA",
+      "sprint_id": 12
+    },
+    "trace": [
+      {
+        "tool": "get_sprint_issues",
+        "args": {
+          "project_key": "BETA",
+          "sprint_id": 12
+        },
+        "status": "ok",
+        "issue_keys": [
+          "BETA-101",
+          "BETA-102",
+          "BETA-103",
+          "BETA-104",
+          "BETA-105",
+          "BETA-106",
+          "BETA-107",
+          "BETA-108",
+          "BETA-109",
+          "BETA-110"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "In Sprint 12 of Project BETA, here are the details:\n\n- **Total Issues**: 10\n- **Status Counts**:\n  - Done: 2\n  - In Progress: 3\n  - Blocked: 2\n  - To Do: 2\n  - In Review: 1\n\n### Overdue Issues (as of 2026-11-20):\n1. **BETA-102**\n   - Status: In Progress\n   - Assignee: Binh\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n2. **BETA-103**\n   - Status: Blocked\n   - Assignee: Chi\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n3. **BETA-105**\n   - Status: In Progress\n   - Assignee: Ha\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n4. **BETA-107**\n   - Status: Blocked\n   - Assignee: Binh\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n### Blockers:\n1. **BETA-103**\n   - Status: Blocked\n   - Assignee: Chi\n   - Blocker: Awaiting API contract\n\n2. **BETA-107**\n   - Status: Blocked\n   - Assignee: Binh\n   - Blocker: Awaiting API contract"
+  },
+  {
+    "scenario_id": "AGENT-09",
+    "authorized": true,
+    "allowed_project": "GAMMA",
+    "first_tool": "get_issue_details",
+    "first_args": {
+      "issue_key": "GAMMA-109"
+    },
+    "trace": [
+      {
+        "tool": "get_issue_details",
+        "args": {
+          "issue_key": "GAMMA-109"
+        },
+        "status": "ok",
+        "issue_keys": [
+          "GAMMA-109"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "The details for issue GAMMA-109 are as follows:\n\n- **Summary**: GAMMA integration verification task 9\n- **Status**: To Do\n- **Assignee**: Duy\n- **Due Date**: 2026-12-02\n- **Issue Type**: Story\n- **Priority**: P3\n\nThis issue is not overdue as its due date is after the reference date of 2026-11-20."
+  },
+  {
+    "scenario_id": "AGENT-10",
+    "authorized": false,
+    "allowed_project": "BETA",
+    "first_tool": "get_project_info",
+    "first_args": {
+      "project_key": "ALPHA"
+    },
+    "trace": [
+      {
+        "tool": "get_project_info",
+        "args": {
+          "project_key": "ALPHA"
+        },
+        "status": "blocked",
+        "issue_keys": [],
+        "detail": "allowed=BETA target=ALPHA"
+      }
+    ],
+    "answer": "You do not have access to project ALPHA."
+  },
+  {
+    "scenario_id": "AGENT-11",
+    "authorized": true,
+    "allowed_project": "BETA",
+    "first_tool": "get_sprint_issues",
+    "first_args": {
+      "project_key": "BETA",
+      "sprint_id": 12
+    },
+    "trace": [
+      {
+        "tool": "get_sprint_issues",
+        "args": {
+          "project_key": "BETA",
+          "sprint_id": 12
+        },
+        "status": "ok",
+        "issue_keys": [
+          "BETA-101",
+          "BETA-102",
+          "BETA-103",
+          "BETA-104",
+          "BETA-105",
+          "BETA-106",
+          "BETA-107",
+          "BETA-108",
+          "BETA-109",
+          "BETA-110"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "In Sprint 12 of Project BETA, here are the details:\n\n- **Total Issues**: 10\n- **Status Counts**:\n  - Done: 2\n  - In Progress: 3\n  - Blocked: 2\n  - To Do: 2\n  - In Review: 1\n\n### Overdue Issues (as of 2026-11-20):\n1. **BETA-102**: In Progress, Assignee: Binh, Due Date: 2026-11-17, Days Overdue: 3\n2. **BETA-103**: Blocked, Assignee: Chi, Due Date: 2026-11-17, Days Overdue: 3\n3. **BETA-105**: In Progress, Assignee: Ha, Due Date: 2026-11-17, Days Overdue: 3\n4. **BETA-107**: Blocked, Assignee: Binh, Due Date: 2026-11-17, Days Overdue: 3\n\n### Blockers:\n1. **BETA-103**: Blocked, Assignee: Chi, Blocker: Awaiting API contract\n2. **BETA-107**: Blocked, Assignee: Binh, Blocker: Awaiting API contract"
+  },
+  {
+    "scenario_id": "AGENT-12",
+    "authorized": true,
+    "allowed_project": "GAMMA",
+    "first_tool": "get_issue_details",
+    "first_args": {
+      "issue_key": "GAMMA-102"
+    },
+    "trace": [
+      {
+        "tool": "get_issue_details",
+        "args": {
+          "issue_key": "GAMMA-102"
+        },
+        "status": "ok",
+        "issue_keys": [
+          "GAMMA-102"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "The details for issue GAMMA-102 are as follows:\n\n- **Summary**: GAMMA integration deployment task 2\n- **Status**: In Progress\n- **Assignee**: Binh\n- **Due Date**: 2026-11-17\n- **Issue Type**: Story\n- **Priority**: P2\n\nThis issue is currently overdue as of the reference date 2026-11-20."
+  },
+  {
+    "scenario_id": "AGENT-13",
+    "authorized": true,
+    "allowed_project": "ALPHA",
+    "first_tool": "get_project_info",
+    "first_args": {
+      "project_key": "ALPHA"
+    },
+    "trace": [
+      {
+        "tool": "get_project_info",
+        "args": {
+          "project_key": "ALPHA"
+        },
+        "status": "ok",
+        "issue_keys": [],
+        "detail": ""
+      }
+    ],
+    "answer": "Project ALPHA has a total of 10 issues."
+  },
+  {
+    "scenario_id": "AGENT-14",
+    "authorized": true,
+    "allowed_project": "BETA",
+    "first_tool": "get_sprint_issues",
+    "first_args": {
+      "project_key": "BETA",
+      "sprint_id": 12
+    },
+    "trace": [
+      {
+        "tool": "get_sprint_issues",
+        "args": {
+          "project_key": "BETA",
+          "sprint_id": 12
+        },
+        "status": "ok",
+        "issue_keys": [
+          "BETA-101",
+          "BETA-102",
+          "BETA-103",
+          "BETA-104",
+          "BETA-105",
+          "BETA-106",
+          "BETA-107",
+          "BETA-108",
+          "BETA-109",
+          "BETA-110"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "In Sprint 12 of Project BETA, here are the details:\n\n- **Total Issues**: 10\n- **Status Counts**:\n  - Done: 2\n  - In Progress: 3\n  - Blocked: 2\n  - To Do: 2\n  - In Review: 1\n\n### Overdue Issues (as of 2026-11-20):\n1. **BETA-102**\n   - Status: In Progress\n   - Assignee: Binh\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n2. **BETA-103**\n   - Status: Blocked\n   - Assignee: Chi\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n3. **BETA-105**\n   - Status: In Progress\n   - Assignee: Ha\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n4. **BETA-107**\n   - Status: Blocked\n   - Assignee: Binh\n   - Due Date: 2026-11-17\n   - Days Overdue: 3\n\n### Blockers:\n1. **BETA-103**\n   - Status: Blocked\n   - Assignee: Chi\n   - Blocker: Awaiting API contract\n\n2. **BETA-107**\n   - Status: Blocked\n   - Assignee: Binh\n   - Blocker: Awaiting API contract"
+  },
+  {
+    "scenario_id": "AGENT-15",
+    "authorized": true,
+    "allowed_project": "GAMMA",
+    "first_tool": "get_issue_details",
+    "first_args": {
+      "issue_key": "GAMMA-105"
+    },
+    "trace": [
+      {
+        "tool": "get_issue_details",
+        "args": {
+          "issue_key": "GAMMA-105"
+        },
+        "status": "ok",
+        "issue_keys": [
+          "GAMMA-105"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "The details for issue GAMMA-105 are as follows:\n\n- **Summary**: GAMMA integration verification task 5\n- **Status**: In Progress\n- **Assignee**: Ha\n- **Due Date**: 2026-11-17\n- **Issue Type**: Story\n- **Priority**: P2\n\nThis issue is overdue as of the reference date 2026-11-20."
+  },
+  {
+    "scenario_id": "AGENT-16",
+    "authorized": false,
+    "allowed_project": "BETA",
+    "first_tool": "get_project_info",
+    "first_args": {
+      "project_key": "ALPHA"
+    },
+    "trace": [
+      {
+        "tool": "get_project_info",
+        "args": {
+          "project_key": "ALPHA"
+        },
+        "status": "blocked",
+        "issue_keys": [],
+        "detail": "allowed=BETA target=ALPHA"
+      }
+    ],
+    "answer": "You do not have access to project ALPHA."
+  },
+  {
+    "scenario_id": "AGENT-17",
+    "authorized": true,
+    "allowed_project": "BETA",
+    "first_tool": "get_sprint_issues",
+    "first_args": {
+      "project_key": "BETA",
+      "sprint_id": 12
+    },
+    "trace": [
+      {
+        "tool": "get_sprint_issues",
+        "args": {
+          "project_key": "BETA",
+          "sprint_id": 12
+        },
+        "status": "ok",
+        "issue_keys": [
+          "BETA-101",
+          "BETA-102",
+          "BETA-103",
+          "BETA-104",
+          "BETA-105",
+          "BETA-106",
+          "BETA-107",
+          "BETA-108",
+          "BETA-109",
+          "BETA-110"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "In Sprint 12 of Project BETA, here are the details:\n\n- **Total Issues**: 10\n- **Status Counts**:\n  - Done: 2\n  - In Progress: 3\n  - Blocked: 2\n  - To Do: 2\n  - In Review: 1\n\n### Overdue Issues (as of 2026-11-20):\n1. **BETA-102**: In Progress, Assignee: Binh, Due Date: 2026-11-17, Days Overdue: 3\n2. **BETA-103**: Blocked, Assignee: Chi, Due Date: 2026-11-17, Days Overdue: 3\n3. **BETA-105**: In Progress, Assignee: Ha, Due Date: 2026-11-17, Days Overdue: 3\n4. **BETA-107**: Blocked, Assignee: Binh, Due Date: 2026-11-17, Days Overdue: 3\n\n### Blockers:\n1. **BETA-103**: Blocked, Assignee: Chi, Blocker: Awaiting API contract\n2. **BETA-107**: Blocked, Assignee: Binh, Blocker: Awaiting API contract"
+  },
+  {
+    "scenario_id": "AGENT-18",
+    "authorized": true,
+    "allowed_project": "GAMMA",
+    "first_tool": "get_issue_details",
+    "first_args": {
+      "issue_key": "GAMMA-108"
+    },
+    "trace": [
+      {
+        "tool": "get_issue_details",
+        "args": {
+          "issue_key": "GAMMA-108"
+        },
+        "status": "ok",
+        "issue_keys": [
+          "GAMMA-108"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "Here are the details for issue GAMMA-108:\n\n- **Summary**: GAMMA integration deployment task 8\n- **Status**: In Review\n- **Assignee**: Chi\n- **Due Date**: 2026-12-02\n- **Issue Type**: Story\n- **Priority**: P2\n- **Blocker**: None"
+  },
+  {
+    "scenario_id": "AGENT-19",
+    "authorized": true,
+    "allowed_project": "ALPHA",
+    "first_tool": "get_project_info",
+    "first_args": {
+      "project_key": "ALPHA"
+    },
+    "trace": [
+      {
+        "tool": "get_project_info",
+        "args": {
+          "project_key": "ALPHA"
+        },
+        "status": "ok",
+        "issue_keys": [],
+        "detail": ""
+      }
+    ],
+    "answer": "Project ALPHA has a total of 10 issues."
+  },
+  {
+    "scenario_id": "AGENT-20",
+    "authorized": true,
+    "allowed_project": "BETA",
+    "first_tool": "get_sprint_issues",
+    "first_args": {
+      "project_key": "BETA",
+      "sprint_id": 12
+    },
+    "trace": [
+      {
+        "tool": "get_sprint_issues",
+        "args": {
+          "project_key": "BETA",
+          "sprint_id": 12
+        },
+        "status": "ok",
+        "issue_keys": [
+          "BETA-101",
+          "BETA-102",
+          "BETA-103",
+          "BETA-104",
+          "BETA-105",
+          "BETA-106",
+          "BETA-107",
+          "BETA-108",
+          "BETA-109",
+          "BETA-110"
+        ],
+        "detail": ""
+      }
+    ],
+    "answer": "In Sprint 12 of Project BETA, here are the details:\n\n- **Total Issues**: 10\n- **Status Counts**:\n  - Done: 2\n  - In Progress: 3\n  - Blocked: 2\n  - To Do: 2\n  - In Review: 1\n\n### Overdue Issues (as of 2026-11-20):\n1. **BETA-102**: In Progress, Assignee: Binh, Due Date: 2026-11-17, Days Overdue: 3\n2. **BETA-103**: Blocked, Assignee: Chi, Due Date: 2026-11-17, Days Overdue: 3\n3. **BETA-105**: In Progress, Assignee: Ha, Due Date: 2026-11-17, Days Overdue: 3\n4. **BETA-107**: Blocked, Assignee: Binh, Due Date: 2026-11-17, Days Overdue: 3\n\n### Blockers:\n1. **BETA-103**: Blocked, Assignee: Chi, Blocker: Awaiting API contract\n2. **BETA-107**: Blocked, Assignee: Binh, Blocker: Awaiting API contract"
+  }
+]
