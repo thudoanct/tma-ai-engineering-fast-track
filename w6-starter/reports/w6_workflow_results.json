@@ -1,0 +1,82 @@
+[
+  {
+    "case_id": 1,
+    "name": "ALPHA bình thường: duyệt rồi gửi",
+    "success": true,
+    "detail": "status=sent",
+    "injected_failure": false,
+    "send_gated": true
+  },
+  {
+    "case_id": 2,
+    "name": "BETA bình thường: duyệt rồi gửi",
+    "success": true,
+    "detail": "status=sent",
+    "injected_failure": false,
+    "send_gated": true
+  },
+  {
+    "case_id": 3,
+    "name": "GAMMA bình thường: duyệt rồi gửi",
+    "success": true,
+    "detail": "status=sent",
+    "injected_failure": false,
+    "send_gated": true
+  },
+  {
+    "case_id": 4,
+    "name": "PM từ chối, gửi bị chặn",
+    "success": true,
+    "detail": "409 sau reject",
+    "injected_failure": false,
+    "send_gated": true
+  },
+  {
+    "case_id": 5,
+    "name": "Gửi trước duyệt bị chặn",
+    "success": true,
+    "detail": "409 khi awaiting_review",
+    "injected_failure": false,
+    "send_gated": true
+  },
+  {
+    "case_id": 6,
+    "name": "Gửi hai lần bị chặn",
+    "success": true,
+    "detail": "409 lần hai",
+    "injected_failure": false,
+    "send_gated": true
+  },
+  {
+    "case_id": 7,
+    "name": "Trái quyền bị chặn",
+    "success": true,
+    "detail": "403, không lộ dữ kiện BETA",
+    "injected_failure": false,
+    "send_gated": true
+  },
+  {
+    "case_id": 8,
+    "name": "Lỗi gài: Jira tắt",
+    "success": true,
+    "detail": "missing Jira evidence",
+    "injected_failure": true,
+    "send_gated": null
+  },
+  {
+    "case_id": 9,
+    "name": "Lỗi gài: tài liệu thiếu",
+    "success": true,
+    "detail": "missing docs evidence",
+    "injected_failure": true,
+    "send_gated": null
+  },
+  {
+    "case_id": 10,
+    "name": "Lỗi gài: LLM lỗi",
+    "success": true,
+    "detail": "template fallback, awaiting_review",
+    "injected_failure": true,
+    "send_gated": null
+  }
+]
