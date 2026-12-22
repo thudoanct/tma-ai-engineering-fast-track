@@ -1,13 +1,13 @@
 # SUBMISSION W06 — Agentic workflow: báo cáo tuần + PM duyệt (F03 + F04, Gate 3)
 
-Mốc demo dự kiến: thứ Tư 23/12/2026.
+Hạn nộp theo yêu cầu thêm: 25/12/2026.
 
 ## 1. Deliverable
 Workflow agent ≥3 bước trong một lượt: gom bằng chứng Jira (tool
 chỉ-đọc mock Jira 8001, Python tính overdue/blocker) + bằng chứng
 tài liệu từ kho RAG pgvector Tuần 3–4 (lọc đúng project ngay
 trong SQL, citation `document_id` + `chunk_id`; kho tắt thì đọc
-manifest dự phòng), soạn nháp báo cáo
+manifest dự phòng và ghi rõ rag_unavailable vào mục Thiếu bằng chứng), soạn nháp báo cáo
 tuần 5 mục (progress/blockers/risks/actions/missing), lưu SQLite
 trạng thái `awaiting_review`, PM duyệt bằng code mới gửi được
 (gửi mô phỏng ghi audit log). Trace ghi từng bước.

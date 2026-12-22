@@ -1,6 +1,6 @@
 # Tuần 6 — Agent soạn báo cáo tuần, PM duyệt mới được gửi (F03 + F04, Gate 3)
 
-Mốc demo dự kiến: thứ Tư 23/12/2026.
+Hạn nộp theo yêu cầu thêm: 25/12/2026.
 
 Workflow một lượt chạy (≥3 bước nghiệp vụ):
 1. Gom bằng chứng Jira qua tool chỉ-đọc mock Jira (cổng 8001), Python

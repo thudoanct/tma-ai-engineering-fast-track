@@ -41,27 +41,32 @@ def _excerpt(text: str) -> str:
     chosen = hits[:3] or lines[:3]
     return " ".join(chosen)[:500]
 
-def gather_docs(project_id: str, manifest_path: str | Path | None = None, limit: int = 3) -> list[dict]:
-    # Chạy thật (không chỉ định manifest): ưu tiên RAG pgvector Tuần 4
-    # đúng đề "Combine Jira + RAG"; db tắt/thiếu cấu hình thì rơi về
-    # manifest dự phòng, workflow vẫn ghi missing nếu cả hai đều rỗng.
-    # Test/eval truyền manifest_path rõ ràng nên luôn đọc manifest,
-    # không gọi OpenAI/db thật.
+def gather_docs_with_status(project_id: str, manifest_path: str | Path | None = None,
+                            limit: int = 3) -> tuple[list[dict], str | None]:
+    """Trả (docs, cảnh báo). Chạy thật ưu tiên RAG pgvector Tuần 4 đúng đề
+    "Combine Jira + RAG". Kho RAG không phản hồi/không có chunk thì vẫn
+    đọc manifest dự phòng để demo không sập, NHƯNG cảnh báo rag_unavailable
+    được trả về để workflow ghi rõ vào mục Thiếu bằng chứng và trace,
+    không giấu lỗi (yêu cầu thêm: RAG outage phải nói rõ phần thiếu).
+    Test/eval truyền manifest_path rõ ràng nên luôn đọc manifest,
+    không gọi OpenAI/db thật và không có cảnh báo."""
+    warning = None
     if manifest_path is None:
         try:
             from app.services.rag_evidence import gather_docs_rag
             docs = gather_docs_rag(project_id, limit=limit)
             if docs:
-                return docs
-        except Exception:
-            pass
+                return docs, None
+            warning = "rag_unavailable: kho RAG không trả chunk nào"
+        except Exception as exc:
+            warning = f"rag_unavailable: kho RAG không phản hồi ({type(exc).__name__})"
     manifest = find_manifest(manifest_path)
     if manifest is None:
-        return []
+        return [], warning
     try:
         entries = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return []
+        return [], warning
     kit_root = manifest.parents[2]  # .../data/documents/manifest.json -> gốc kit
     out = []
     for e in entries:
@@ -80,7 +85,13 @@ def gather_docs(project_id: str, manifest_path: str | Path | None = None, limit:
             "uat": e.get("uat"),
             "risk": e.get("risk"),
             "excerpt": excerpt,
+            "source": "manifest_fallback" if warning else "manifest",
         })
         if len(out) >= limit:
             break
-    return out
+    return out, warning
+
+
+def gather_docs(project_id: str, manifest_path: str | Path | None = None, limit: int = 3) -> list[dict]:
+    docs, _warning = gather_docs_with_status(project_id, manifest_path, limit)
+    return docs

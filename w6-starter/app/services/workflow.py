@@ -20,8 +20,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from app.services.analysis import summarize_sprint
-from app.services.docs_evidence import gather_docs
-from app.services.jira_client import JiraAccessDenied, JiraUnavailable
+from app.services.docs_evidence import gather_docs_with_status
+from app.services.jira_client import JiraAccessDenied, JiraNotFound, JiraUnavailable
 
 
 class ConflictError(Exception):
@@ -128,7 +128,7 @@ def _template_sections(project_id: str, analysis: dict | None, docs: list[dict],
             if d.get("uat") or d.get("risk"):
                 return f'{d["document_id"]}: UAT {d.get("uat")}, rủi ro {d.get("risk")} [nguồn: {d["document_id"]}]'
             return f'{d["document_id"]}: {d.get("excerpt", "")[:180]} [nguồn: {d["document_id"]}]'
-        risks = "; ".join(_risk_line(d) for d in docs)
+        risks = "\n".join(_risk_line(d) for d in docs)
     else:
         risks = "Thiếu bằng chứng tài liệu nên chưa đánh giá được rủi ro/mốc thời gian."
     return {
@@ -163,10 +163,27 @@ def create_report(store: ReportStore, *, project_id: str, allowed_project: str,
     analysis = None
     try:
         issues = jira.get_sprint_issues(project_id, sprint_id, allowed_project)
-        analysis = summarize_sprint(issues, today)
-        step("gather_jira", "ok",
-             f'{analysis["total_issues"]} issues, overdue={len(analysis["overdue"])}, '
-             f'blockers={len(analysis["blockers"])}, as_of={analysis["as_of"]}')
+        if not issues:
+            # Sprint không tồn tại/không có issue: mock Jira trả danh sách
+            # rỗng thay vì 404. Không kết luận "sprint có 0 issue" như một
+            # dữ kiện chắc chắn; ghi rõ thiếu bằng chứng Jira.
+            step("gather_jira", "error",
+                 f"jira_empty_sprint: project={project_id} sprint_id={sprint_id} issues=0")
+            missing.append(
+                f"Thiếu bằng chứng Jira: không có issue nào được trả về cho "
+                f"sprint {sprint_id} của {project_id} (sprint có thể không tồn tại)."
+            )
+        else:
+            analysis = summarize_sprint(issues, today)
+            step("gather_jira", "ok",
+                 f'{analysis["total_issues"]} issues, overdue={len(analysis["overdue"])}, '
+                 f'blockers={len(analysis["blockers"])}, as_of={analysis["as_of"]}')
+    except JiraNotFound as exc:
+        step("gather_jira", "error", f"jira_not_found: {exc}")
+        missing.append(
+            f"Thiếu bằng chứng Jira: không tìm thấy sprint {sprint_id} của "
+            f"{project_id} (jira_not_found)."
+        )
     except JiraAccessDenied:
         step("gather_jira", "blocked", "mock Jira 403")
         raise PermissionError(f"Mock Jira từ chối project {project_id} (403).")
@@ -175,9 +192,18 @@ def create_report(store: ReportStore, *, project_id: str, allowed_project: str,
         missing.append("Thiếu bằng chứng Jira: mock Jira không phản hồi (jira_unavailable).")
 
     # Bước 2: bằng chứng tài liệu đúng project, kèm citation document_id.
-    docs = gather_docs(project_id, manifest_path)
+    docs, docs_warning = gather_docs_with_status(project_id, manifest_path)
+    if docs_warning:
+        # RAG outage: nói rõ phần thiếu, không lặng lẽ dùng dự phòng.
+        missing.append(
+            "Thiếu bằng chứng RAG: " + docs_warning +
+            "; bằng chứng tài liệu dưới đây lấy từ manifest dự phòng."
+        )
     if docs:
-        step("gather_docs", "ok", "source=" + str(docs[0].get("source", "manifest")) + " citations=" + ",".join(d["document_id"] for d in docs))
+        step("gather_docs", "ok" if not docs_warning else "error",
+             "source=" + str(docs[0].get("source", "manifest")) +
+             " citations=" + ",".join(d["document_id"] for d in docs) +
+             (f" {docs_warning}" if docs_warning else ""))
     else:
         step("gather_docs", "error", "không tìm thấy tài liệu của project")
         missing.append("Thiếu bằng chứng tài liệu: không tìm thấy tài liệu được phép của project.")

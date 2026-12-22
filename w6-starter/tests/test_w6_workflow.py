@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.services.jira_client import JiraUnavailable
+from app.services.jira_client import JiraNotFound, JiraUnavailable
 from app.services.workflow import ReportStore, create_report
 
 TODAY = date(2026, 11, 20)
@@ -120,12 +120,53 @@ def test_jira_down_partial_failure(tmp_path, manifest):
     assert "ALPHA-103" not in body["draft"]["text"]
     assert any(t["step"] == "gather_jira" and t["status"] == "error" for t in body["trace"])
 
+    # Sprint không tồn tại: mock Jira trả [] (không phải 404). Nháp phải
+    # ghi thiếu bằng chứng, không kết luận chắc chắn "sprint có 0 issue".
+    class EmptySprintJira:
+        def get_sprint_issues(self, *a):
+            return []
 
-def test_docs_missing_partial_failure(tmp_path):
+    client = make_client(tmp_path, manifest, jira=EmptySprintJira())
+    r = client.post("/reports", json={"project_id": "ALPHA", "allowed_project": "ALPHA",
+                                      "sprint_id": 99, "today": "2026-11-20"})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "awaiting_review"
+    assert "sprint 99" in body["draft"]["sections"]["missing"]
+    assert "Thiếu bằng chứng Jira" in body["draft"]["sections"]["missing"]
+    assert body["evidence"]["analysis"] is None
+    assert any("jira_empty_sprint" in t["detail"] for t in body["trace"])
+
+    # Jira trả 404 cũng là lỗi một phần an toàn, không crash 500.
+    class NotFoundJira:
+        def get_sprint_issues(self, *a):
+            raise JiraNotFound("sprint not found")
+
+    body = create_alpha(make_client(tmp_path, manifest, jira=NotFoundJira()))
+    assert body["status"] == "awaiting_review"
+    assert "jira_not_found" in body["draft"]["sections"]["missing"]
+
+
+def test_docs_missing_partial_failure(tmp_path, manifest, monkeypatch):
     client = make_client(tmp_path, tmp_path / "nope" / "manifest.json")
     body = create_alpha(client)
     assert "Thiếu bằng chứng tài liệu" in body["draft"]["sections"]["missing"]
     assert "ALPHA-103" in body["draft"]["sections"]["blockers"]
+    # RAG outage (yêu cầu thêm): kho RAG lỗi thì dùng manifest dự phòng
+    # nhưng báo cáo phải ghi rõ rag_unavailable, không giấu lỗi.
+    import app.services.rag_evidence as rag
+    def down(project_id, limit=3):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(rag, "gather_docs_rag", down)
+    monkeypatch.setenv("DOCS_MANIFEST", str(manifest))
+    store = ReportStore(tmp_path / "rag.db")
+    report = create_report(store, project_id="ALPHA", allowed_project="ALPHA",
+                           today=TODAY, jira=FakeJira(), llm_fn=lambda ev: "x",
+                           manifest_path=None)
+    assert "rag_unavailable" in report["draft"]["sections"]["missing"]
+    assert "manifest dự phòng" in report["draft"]["sections"]["missing"]
+    assert report["evidence"]["docs"][0]["source"] == "manifest_fallback"
+    assert any("rag_unavailable" in t["detail"] for t in report["trace"])
 
 
 def test_llm_failure_falls_back_to_template(tmp_path, manifest):
