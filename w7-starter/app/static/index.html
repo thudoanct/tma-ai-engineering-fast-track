@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Delivery Assistant — Tuần 7: đăng nhập, phân quyền, báo cáo tuần</title>
+<style>
+  :root{--bordeaux:#6e1423;--gold:#c9a227;--cream:#faf6ec;--ink:#2b2b2b;--muted:#6b6b6b;--line:#e5ddc8;--ok:#1c7c43;--bad:#b3261e;--wait:#9a6a00}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--cream);color:var(--ink)}
+  header{background:var(--bordeaux);color:#fff;padding:22px 32px;border-bottom:4px solid var(--gold)}
+  header h1{margin:0;font-size:24px;letter-spacing:.3px}
+  header p{margin:6px 0 0;opacity:.88;font-size:14px}
+  main{max-width:980px;margin:26px auto;padding:0 20px 40px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+  .card h2{margin:0 0 14px;font-size:17px;color:var(--bordeaux)}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
+  select,input{padding:9px 11px;border:1px solid #cfc6ab;border-radius:8px;font-size:15px;background:#fff}
+  button{padding:10px 18px;border:0;border-radius:9px;font-size:15px;font-weight:600;cursor:pointer}
+  .primary{background:var(--bordeaux);color:#fff}
+  .gold{background:var(--gold);color:#231a00}
+  .ghost{background:#fff;border:1px solid #cfc6ab;color:var(--ink)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;font-weight:700;color:#fff}
+  .b-wait{background:var(--wait)} .b-ok{background:var(--ok)} .b-bad{background:var(--bad)} .b-sent{background:#14532d}
+  .meta{font-size:14px;color:var(--muted);margin:8px 0}
+  .sec{white-space:pre-line;border-left:4px solid var(--gold);padding:8px 14px;margin:12px 0;background:#fdfaf2;border-radius:0 8px 8px 0}
+  .sec b{color:var(--bordeaux)}
+  .msg{padding:12px 16px;border-radius:10px;font-size:15px;margin-top:14px;display:none}
+  .msg.err{display:block;background:#fdecea;color:var(--bad);border:1px solid #f3c1bd}
+  .msg.good{display:block;background:#e8f5ec;color:var(--ok);border:1px solid #bfe3cc}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left}
+  details{margin-top:12px} summary{cursor:pointer;color:var(--muted);font-size:14px}
+  pre{background:#1e1e1e;color:#d6ffd6;padding:14px;border-radius:10px;overflow:auto;font-size:12.5px;max-height:340px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Delivery Assistant — Báo cáo tuần</h1>
+  <p>Tuần 7: đăng nhập bằng bearer token · PM duyệt mới được gửi · viewer chỉ xem</p>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Đăng nhập và tạo báo cáo nháp</h2>
+    <div class="row">
+      <div><label>Bearer token (demo: pm-alpha-token-demo)</label>
+        <input id="token" value="pm-alpha-token-demo" style="width:260px"></div>
+      <button class="ghost" id="btnMe">Kiểm tra đăng nhập</button>
+      <span class="meta" id="meInfo"></span>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <div><label>Project xin báo cáo</label>
+        <select id="project"><option>ALPHA</option><option>BETA</option><option>GAMMA</option></select></div>
+      <div><label>Sprint</label><input id="sprint" type="number" value="12" style="width:80px"></div>
+      <div><label>Tính đến ngày</label><input id="today" type="date" value="2026-11-20"></div>
+      <button class="primary" id="btnCreate">Tạo nháp</button>
+    </div>
+    <div class="msg" id="msgCreate"></div>
+  </section>
+
+  <section class="card hidden" id="reportCard">
+    <h2>2. Nháp báo cáo <span class="badge b-wait" id="statusBadge"></span></h2>
+    <p class="meta" id="reportMeta"></p>
+    <div id="sections"></div>
+    <details><summary>Xem JSON gốc (trace + bằng chứng)</summary><pre id="rawJson"></pre></details>
+  </section>
+
+  <section class="card hidden" id="reviewCard">
+    <h2>3. PM duyệt và gửi</h2>
+    <div class="row">
+      <div><label>Lý do từ chối (nếu có)</label><input id="reason" value="thiếu số liệu"></div>
+      <button class="gold" id="btnApprove">Duyệt</button>
+      <button class="ghost" id="btnReject">Từ chối</button>
+      <button class="primary" id="btnSend">Gửi báo cáo</button>
+    </div>
+    <div class="msg" id="msgReview"></div>
+    <h2 style="margin-top:22px">Nhật ký kiểm tra (audit log)</h2>
+    <table><thead><tr><th>Hành động</th><th>Người</th><th>Chi tiết</th><th>Lúc</th></tr></thead>
+    <tbody id="auditBody"></tbody></table>
+  </section>
+</main>
+<script>
+let reportId = null;
+const $ = id => document.getElementById(id);
+const NAMES = {progress:"Tiến độ", blockers:"Đang bị chặn", risks:"Rủi ro", actions:"Hành động tiếp theo", missing:"Thiếu bằng chứng"};
+const BADGE = {awaiting_review:["Chờ PM duyệt","b-wait"], approved:["Đã duyệt","b-ok"], rejected:["Đã từ chối","b-bad"], sent:["Đã gửi","b-sent"]};
+
+function showMsg(el, text, ok){ el.textContent = text; el.className = "msg " + (ok ? "good" : "err"); }
+
+const esc = t => String(t ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function call(method, url, body){
+  const r = await fetch(url, {method,
+    headers:{"Content-Type":"application/json",
+             "Authorization":"Bearer " + $("token").value.trim()},
+    body: body ? JSON.stringify(body) : undefined});
+  const data = await r.json().catch(() => ({}));
+  return {status: r.status, data};
+}
+
+function render(r){
+  reportId = r.id;
+  $("reportCard").classList.remove("hidden");
+  $("reviewCard").classList.remove("hidden");
+  const [label, cls] = BADGE[r.status] || [r.status, "b-wait"];
+  $("statusBadge").textContent = label;
+  $("statusBadge").className = "badge " + cls;
+  $("reportMeta").textContent = `Mã báo cáo ${r.id} · Project ${r.project_id}` +
+    (r.reviewer ? ` · Người duyệt ${r.reviewer}` : "") +
+    (r.reject_reason ? ` · Lý do từ chối: ${r.reject_reason}` : "");
+  $("sections").innerHTML = Object.entries(r.draft.sections)
+    .map(([k,v]) => `<div class="sec"><b>${esc(NAMES[k]||k)}</b><br>${esc(v)}</div>`).join("");
+  $("rawJson").textContent = JSON.stringify(r, null, 2);
+  $("auditBody").innerHTML = (r.audit||[])
+    .map(a => `<tr><td>${esc(a.action)}</td><td>${esc(a.actor)}</td><td>${esc(a.detail||"")}</td><td>${esc(a.at)}</td></tr>`).join("");
+}
+
+$("btnMe").onclick = async () => {
+  const {status, data} = await call("GET", "/me");
+  $("meInfo").textContent = status === 200
+    ? `Đã đăng nhập: ${data.user} · vai trò ${data.role} · project ${data.projects.join(", ")}`
+    : `Chưa đăng nhập được (${status}): ${data.detail||""}`;
+};
+$("btnCreate").onclick = async () => {
+  const {status, data} = await call("POST", "/reports", {
+    project_id: $("project").value,
+    sprint_id: Number($("sprint").value), today: $("today").value});
+  if (status === 201){ render(data); showMsg($("msgCreate"), "Đã tạo nháp, đang chờ PM duyệt.", true); }
+  else showMsg($("msgCreate"), `Bị chặn (${status}): ${data.detail||""}`, false);
+};
+$("btnApprove").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/approve`, {});
+  if (status === 200){ render(data); showMsg($("msgReview"), "Đã duyệt. Giờ gửi được.", true); }
+  else showMsg($("msgReview"), `Không duyệt được (${status}): ${data.detail||""}`, false);
+};
+$("btnReject").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/reject`,
+    {reason: $("reason").value});
+  if (status === 200){ render(data); showMsg($("msgReview"), "Đã từ chối. Báo cáo này không gửi được nữa.", true); }
+  else showMsg($("msgReview"), `Không từ chối được (${status}): ${data.detail||""}`, false);
+};
+$("btnSend").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/send`);
+  if (status === 200){ render(data); showMsg($("msgReview"), "Đã gửi (mô phỏng, đã ghi audit log).", true); }
+  else showMsg($("msgReview"), `Chưa gửi được (${status}): ${data.detail||""}`, false);
+};
+</script>
+</body>
+</html>

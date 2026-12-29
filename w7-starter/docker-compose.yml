@@ -1,0 +1,52 @@
+# Staging một lệnh: docker compose up --build
+# Ba service: app (API 8000) + mock-jira (8001) + db (pgvector 5432).
+# Trong mạng Docker, app gọi mock-jira/db bằng tên service; còn khi
+# chạy tay trên máy học viên, .env dùng 127.0.0.1 (xem README_W7.md).
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MOCK_JIRA_URL: http://mock-jira:8001
+      DATABASE_URL: postgresql://training:training@db:5432/aibootcamp
+      REPORTS_DB: /app/data-store/reports.db
+    volumes:
+      - reports-data:/app/data-store
+    depends_on:
+      - mock-jira
+      - db
+
+  mock-jira:
+    build: .
+    command: ["python", "-m", "uvicorn", "app.mock_jira:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: training
+      POSTGRES_PASSWORD: training
+      POSTGRES_DB: aibootcamp
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U training -d aibootcamp"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  reports-data:

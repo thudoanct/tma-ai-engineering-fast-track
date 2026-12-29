@@ -1,0 +1,8 @@
+.env
+reports.db
+__pycache__
+.pytest_cache
+reports
+tests
+.github
+*.md
