@@ -69,7 +69,8 @@ workflow Tuần 6; nó gia cố toàn bộ hệ thống để người khác dep
    Postgres Railway có pgvector, app tạo public domain HTTPS;
    pipeline `.github/workflows/ci.yml` chạy lint → test → eval
    workflow + security SEC-01..10 → build image → deploy Railway
-   khi có secret `RAILWAY_TOKEN` (chưa có thì bỏ qua, CI vẫn xanh).
+   khi có secret `RAILWAY_TOKEN` (đã thêm 30/12; lượt deploy sau
+   secret chờ push kiểm chứng).
    Chi tiết bấm từng bước ở mục Railway cuối file.
 
 Token demo công khai (chỉ chạy thử máy học viên, không phải secret
@@ -277,12 +278,11 @@ python scripts/evaluate_workflow.py
 - Qua API thật (mock Jira 8001 + API 8000 đang chạy):
   `python scripts/run_all_checks.py` in PASS/FAIL 31 ca.
 
-Số kiểm chứng phía Muse khi đóng gói (chưa phải số trên máy học
-viên, chờ chạy lại và điền vào SUBMISSION_W07.md): ruff sạch;
-pytest 46 passed; security eval 10/10 PASS; workflow eval 10/10,
-send gated 7/7, lỗi gài 3/3. Docker không có trong môi trường đóng
-gói nên `docker compose up --build` chưa được chạy thật phía Muse;
-file compose/Dockerfile đã kiểm cú pháp và đối chiếu lệnh chạy tay.
+Số thật máy Thư 30/12/2026: pytest 46 passed, run_all_checks
+31/31, health `report_store: postgresql`. Phía Muse khi đóng gói:
+ruff sạch; security eval 10/10 PASS; workflow eval 10/10, send
+gated 7/7, lỗi gài 3/3. GitHub Actions w7-ci #2 commit 9c0dda1
+xanh trong 1m11.
 
 ## CI trên GitHub
 
@@ -314,9 +314,10 @@ Push ngay sau khi kiểm chứng local đạt, đừng chờ sát demo mới pus
 CI đỏ còn thời gian sửa và push lại trước ngày demo. CI chạy: lint (ruff) →
 pytest → eval workflow → security eval SEC-01..10 → kiểm tra không
 commit `.env`/key → build Docker image + `docker compose config`.
-Deploy staging công khai dùng Railway tự dựng theo mục cuối file.
-Chưa đăng ký/tạo project/đặt `RAILWAY_TOKEN` thì job deploy bỏ qua
-và chưa có staging URL; có token thì CI deploy sau khi xanh.
+Deploy staging công khai dùng Railway theo mục cuối file: staging
+URL https://app-production-6728cc6a.up.railway.app đã chạy thật 30/12.
+GitHub secret `RAILWAY_TOKEN` đã thêm 30/12; lượt CI deploy sau
+secret chưa xác nhận, chờ push kiểm chứng.
 
 ## Giới hạn nói thẳng
 
@@ -388,19 +389,27 @@ GIỚI HẠN HẠ TẦNG THẬT, chưa cài:
   đã cài là cảnh báo trong app trên danh sách. Có kênh thật mới nối
   được, không bịa địa chỉ nhận.
 - PDF phía server, OAuth/SSO, gửi báo cáo thật: chưa cài như đã ghi.
-SỐ PHÍA CLAUDE BẢN NÀY: pytest 46 passed, SEC 10/10, workflow
-10/10, gated 7/7, lỗi gài 3/3, run_all_checks 31/31. Số máy Thư
-trước bản này 31 passed/17/17 là số thật bản trước; bản này là
-KỲ VỌNG 46 passed/31/31 chờ Thư chạy xác nhận.
+SỐ THẬT MÁY THƯ 30/12/2026: pytest 46 passed, run_all_checks
+31/31, health report_store postgresql. Phía Muse khi đóng gói:
+SEC 10/10, workflow 10/10, gated 7/7, lỗi gài 3/3.
 
 ====================================================================
 BỔ SUNG 30/12/2026 — RAILWAY STAGING URL CÔNG KHAI + CI/CD
 ====================================================================
-Trạng thái trung thực: cấu hình Railway và bước deploy trong CI đã
-dựng sẵn; staging URL công khai CHƯA có cho tới khi Thư đăng ký
-Railway, tạo project, đặt secret và deploy thành công. Pipeline
-w7-ci đã xanh bản trước (48 giây, commit 5390a58); bản mới phải push
-lại mới có bằng chứng CI/deploy của bản mới.
+Bằng chứng thật ngày 30/12/2026: Railway project
+adorable-achievement, 3 service app/mock-jira/Postgres đều Online;
+staging URL https://app-production-6728cc6a.up.railway.app;
+health {"status":"ok","report_store":"postgresql"}; nạp 15/15 tài
+liệu vào Postgres Railway; đăng nhập PM bằng token staging riêng
+khác token demo thành công, token demo bị 401; tạo nháp ALPHA
+Sprint 12 ngày 2026-11-20 đúng quá hạn 102/103/105/107, bị chặn
+103/107, citation REQ-04/REQ-01/PM-03, submit → approve → send,
+audit created/submitted/approved/sent. GitHub Actions w7-ci #2
+commit 9c0dda1 xanh trong 1m11 (https://github.com/thudoanct/tma-ai-engineering-fast-track/actions).
+GitHub secret RAILWAY_TOKEN đã thêm 30/12, nhưng CHƯA xác nhận lượt
+CI deploy sau khi có secret và chưa xác nhận tắt Railway
+autodeploy — trạng thái CD: chờ push kiểm chứng, chưa khẳng định
+đã chạy.
 
 Kiến trúc tối ưu học/demo: đúng 3 service trong 1 project Railway:
 1) app: API + giao diện, service duy nhất tạo public domain HTTPS.
@@ -462,7 +471,7 @@ Thứ tự Thư bấm trên Railway:
    OPENAI_EMBEDDING_MODEL=text-embedding-3-small
    AUTH_TOKENS_JSON=<JSON token staging tự tạo, khác token demo>
    SCHEDULE_WORKER=0
-   HOST=::
+   HOST=0.0.0.0
    JIRA_MAX_ATTEMPTS=3
    RAG_MAX_ATTEMPTS=3
    Không đặt PORT cho app; Railway tự cấp PORT và domain trỏ vào đó.
@@ -481,16 +490,21 @@ Thứ tự Thư bấm trên Railway:
    chờ xanh. Nếu app đỏ, mở Deployments -> View Logs, chụp phần lỗi
    không chứa Variables/secret gửi kiểm tra.
 8. App -> Settings -> Networking -> Public Networking ->
-   Generate Domain. Kỳ vọng domain dạng
-   https://<ten>.up.railway.app. Đây là staging URL nộp bài.
+   Generate Domain. ĐÃ CÓ domain thật 30/12: https://app-production-6728cc6a.up.railway.app
+   Đây là staging URL nộp bài.
    Không tạo domain cho mock-jira/Postgres.
-9. Mở <staging URL>/health. Kỳ vọng:
+9. Mở https://app-production-6728cc6a.up.railway.app/health. ĐÃ ĐẠT 30/12:
    {"status":"ok","report_store":"postgresql"}
    Lần mở đầu có thể chậm do service ngủ thức dậy; tải lại một lần
    nếu trình duyệt chờ lâu, đừng bấm tạo nháp ngay khi health chưa ok.
 10. Nạp 15 tài liệu vào Postgres Railway trống. Cách không cần cài
-    Railway CLI: Railway -> Postgres -> Variables -> sao chép giá trị
-    DATABASE_PUBLIC_URL vào clipboard, không chụp giá trị. Ở máy Thư,
+    Railway CLI: DATABASE_PUBLIC_URL chỉ hiện sau khi bật TCP
+    Proxy/Add Public Access cổng 5432 cho Postgres (Settings ->
+    Networking). Bật xong: Railway -> Postgres -> Variables -> sao
+    chép giá trị DATABASE_PUBLIC_URL vào clipboard, không chụp giá
+    trị. Sao chép địa chỉ kho xong phải GÕ TAY lệnh PowerShell:
+    sao chép khối lệnh từ chat sẽ ghi đè clipboard, lệnh lấy
+    clipboard khi đó lấy chính khối lệnh và ingest lỗi. Ở máy Thư,
     PowerShell trong w7-starter đã kích hoạt .venv, chạy:
       $env:DATABASE_URL = Get-Clipboard
       python scripts/ingest_docs.py
@@ -505,8 +519,7 @@ Thứ tự Thư bấm trên Railway:
     ngày 2026-11-20. Kỳ vọng draft, quá hạn 102/103/105/107, bị
     chặn 103/107, citation REQ-04/REQ-01/PM-03, trace
     source=rag_pgvector. Submit -> duyệt -> gửi một lượt.
-12. Điền staging URL thật vào SUBMISSION_W07.md và slide trang nộp
-    bài. Chỉ điền sau khi health + tạo nháp đạt; không bịa URL.
+12. Staging URL thật đã điền vào SUBMISSION_W07.md và slide: https://app-production-6728cc6a.up.railway.app
 13. Bật CD từ GitHub Actions: Railway Project Settings -> Tokens ->
     tạo project token cho đúng environment staging/production đang
     dùng. GitHub repo -> Settings -> Secrets and variables ->
@@ -522,8 +535,9 @@ Thứ tự Thư bấm trên Railway:
     xanh. Không bật Wait for CI cùng lúc với job deploy-railway.
 
 Rủi ro nói thẳng:
-- Chưa có tài khoản/token/URL thật thì chưa đáp ứng dòng Submit
-  staging URL; cấu hình sẵn không thay bằng chứng deploy.
+- Staging URL thật: https://app-production-6728cc6a.up.railway.app (health +
+  tạo nháp + vòng đời đã đạt 30/12). CD qua CI chờ push kiểm chứng
+  như mục 13, chưa khẳng định đã chạy.
 - Free service ngủ, lần mở đầu chậm hoặc 502 thoáng qua; mở health
   trước demo. Hết 5 USD usage thì dừng; demo ngắn và để ngủ khi
   không dùng để tiết kiệm. OpenAI API vẫn tốn theo key riêng.
