@@ -84,10 +84,10 @@ jobs:
         shell: sh
         run: |
           service="${RAILWAY_MOCK_JIRA_SERVICE:-mock-jira}"
-          railway up ./w7-starter --path-as-root --service "$service" --ci
+          railway up . --service "$service" --ci
       - name: Deploy app lên Railway
         if: steps.railway.outputs.enabled == 'true'
         shell: sh
         run: |
           service="${RAILWAY_APP_SERVICE:-app}"
-          railway up ./w7-starter --path-as-root --service "$service" --ci
+          railway up . --service "$service" --ci
