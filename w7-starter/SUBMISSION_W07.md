@@ -43,8 +43,9 @@ Staging URL Railway: https://app-production-6728cc6a.up.railway.app
 (health {"status":"ok","report_store":"postgresql"} + tạo nháp +
 submit → approve → send đã đạt 30/12/2026; local dự phòng
 http://127.0.0.1:8000). Link pipeline CI/CD: https://github.com/thudoanct/tma-ai-engineering-fast-track/actions
-(w7-ci #2 commit 9c0dda1 xanh 1m11; secret RAILWAY_TOKEN đã thêm
-30/12, lượt CI deploy sau secret chờ push kiểm chứng).
+(w7-ci #5 commit ddd9315 xanh 2m12 gồm lint-test-eval,
+build-image, Deploy Railway staging; autodeploy Railway đã tắt ở
+app và mock-jira, GitHub Actions là đường deploy duy nhất).
 
 ## 3. Thiết kế chính
 - Quyền quyết định bằng code phía server: `app/services/auth.py`
@@ -91,7 +92,7 @@ Chạy trong `w7-starter`, cửa sổ riêng, đã kích hoạt venv:
 
 | Hạng mục | Kỳ vọng | Phía Muse khi đóng gói | Máy học viên |
 |---|---|---|---|
-| ruff lint | sạch | sạch | CI w7-ci #2 xanh 1m11 (lint đạt) |
+| ruff lint | sạch | sạch | CI w7-ci #5 xanh 2m12 (lint đạt) |
 | pytest | toàn bộ passed | 46 passed | 46 passed (30/12) |
 | Security SEC-01..10 | 10/10 PASS | 10/10 PASS | chưa ghi riêng; run_all_checks 31/31 chung (30/12) |
 | Workflow eval | ≥9/10 | 10/10 | chưa ghi riêng; run_all_checks 31/31 chung (30/12) |
@@ -271,12 +272,14 @@ liệu vào Postgres Railway; đăng nhập PM bằng token staging riêng
 khác token demo thành công, token demo bị 401; tạo nháp ALPHA
 Sprint 12 ngày 2026-11-20 đúng quá hạn 102/103/105/107, bị chặn
 103/107, citation REQ-04/REQ-01/PM-03, submit → approve → send,
-audit created/submitted/approved/sent. GitHub Actions w7-ci #2
-commit 9c0dda1 xanh trong 1m11 (https://github.com/thudoanct/tma-ai-engineering-fast-track/actions).
-GitHub secret RAILWAY_TOKEN đã thêm 30/12, nhưng CHƯA xác nhận lượt
-CI deploy sau khi có secret và chưa xác nhận tắt Railway
-autodeploy — trạng thái CD: chờ push kiểm chứng, chưa khẳng định
-đã chạy.
+audit created/submitted/approved/sent. CD đã kiểm chứng thật
+30/12: GitHub Actions w7-ci #5 commit ddd9315 xanh trong 2m12
+gồm lint-test-eval, build-image, Deploy Railway staging
+(https://github.com/thudoanct/tma-ai-engineering-fast-track/actions).
+Railway autodeploy đã tắt ở cả app và mock-jira; GitHub Actions
+là đường deploy duy nhất sau CI xanh. Lệnh deploy hiện hành:
+railway up . --path-as-root --service mock-jira --ci, rồi
+railway up . --path-as-root --service app --ci.
 
 Kiến trúc tối ưu học/demo: đúng 3 service trong 1 project Railway:
 1) app: API + giao diện, service duy nhất tạo public domain HTTPS.
@@ -302,8 +305,10 @@ File cấu hình:
   security SEC -> kiểm secret -> build image/Compose config ->
   deploy-railway. Job deploy chỉ chạy push branch week7 sau khi các
   job trước xanh. Chưa có GitHub secret RAILWAY_TOKEN thì job in
-  "bỏ qua deploy" và CI vẫn xanh; có token thì railway up app +
-  mock-jira. Không deploy khi pull request.
+  "bỏ qua deploy" và CI vẫn xanh; có token thì chạy
+  railway up . --path-as-root --service mock-jira --ci rồi
+  railway up . --path-as-root --service app --ci.
+  Không deploy khi pull request.
 
 Thứ tự Thư bấm trên Railway:
 1. Vào railway.com, đăng nhập bằng GitHub thudoanct, cấp quyền đọc
@@ -400,8 +405,9 @@ Thứ tự Thư bấm trên Railway:
 
 Rủi ro nói thẳng:
 - Staging URL thật: https://app-production-6728cc6a.up.railway.app (health +
-  tạo nháp + vòng đời đã đạt 30/12). CD qua CI chờ push kiểm chứng
-  như mục 13, chưa khẳng định đã chạy.
+  tạo nháp + vòng đời đã đạt 30/12). CD qua CI đã kiểm chứng thật
+  30/12: w7-ci #5 commit ddd9315 xanh 2m12; autodeploy Railway
+  đã tắt ở app và mock-jira.
 - Free service ngủ, lần mở đầu chậm hoặc 502 thoáng qua; mở health
   trước demo. Hết 5 USD usage thì dừng; demo ngắn và để ngủ khi
   không dùng để tiết kiệm. OpenAI API vẫn tốn theo key riêng.
