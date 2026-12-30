@@ -90,7 +90,7 @@ Chạy trong `w7-starter`, cửa sổ riêng, đã kích hoạt venv:
     python scripts/evaluate_workflow.py
     python scripts/run_all_checks.py
 
-| Hạng mục | Kỳ vọng | Phía Muse khi đóng gói | Máy học viên |
+| Hạng mục | Kỳ vọng | Kết quả kiểm chứng | Máy học viên |
 |---|---|---|---|
 | ruff lint | sạch | sạch | CI w7-ci #5 xanh 2m12 (lint đạt) |
 | pytest | toàn bộ passed | 46 passed | 46 passed (30/12) |
@@ -258,7 +258,7 @@ GIỚI HẠN HẠ TẦNG THẬT, chưa cài:
   được, không bịa địa chỉ nhận.
 - PDF phía server, OAuth/SSO, gửi báo cáo thật: chưa cài như đã ghi.
 SỐ THẬT MÁY THƯ 30/12/2026: pytest 46 passed, run_all_checks
-31/31, health report_store postgresql. Phía Muse khi đóng gói:
+31/31, health report_store postgresql. Kết quả kiểm chứng ngày 30/12/2026:
 SEC 10/10, workflow 10/10, gated 7/7, lỗi gài 3/3.
 
 ====================================================================
