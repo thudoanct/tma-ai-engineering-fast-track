@@ -1,5 +1,8 @@
 # Staging một lệnh: docker compose up --build
 # Ba service: app (API 8000) + mock-jira (8001) + db (pgvector 5432).
+# Kho báo cáo nằm trong PostgreSQL db (bảng reports/audit_log tự tạo);
+# db mới trống tài liệu RAG: nạp một lần bằng
+#   docker compose exec app python scripts/ingest_docs.py
 # Trong mạng Docker, app gọi mock-jira/db bằng tên service; còn khi
 # chạy tay trên máy học viên, .env dùng 127.0.0.1 (xem README_W7.md).
 services:
@@ -13,12 +16,11 @@ services:
     environment:
       MOCK_JIRA_URL: http://mock-jira:8001
       DATABASE_URL: postgresql://training:training@db:5432/aibootcamp
-      REPORTS_DB: /app/data-store/reports.db
-    volumes:
-      - reports-data:/app/data-store
     depends_on:
-      - mock-jira
-      - db
+      mock-jira:
+        condition: service_healthy
+      db:
+        condition: service_healthy
 
   mock-jira:
     build: .
@@ -49,4 +51,3 @@ services:
 
 volumes:
   pgdata:
-  reports-data:

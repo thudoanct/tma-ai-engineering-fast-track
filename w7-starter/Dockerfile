@@ -20,6 +20,8 @@ USER appuser
 
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --retries=5 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+    CMD python -c "import os,urllib.request; h='[::1]' if os.getenv('HOST')=='::' else '127.0.0.1'; urllib.request.urlopen(f'http://{h}:{os.getenv(\"PORT\",\"8000\")}/health', timeout=3)"
 
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Railway cấp cổng qua biến PORT; SERVICE_ROLE=mock-jira chạy mock,
+# còn lại chạy app. Compose/local không đặt PORT thì app 8000.
+CMD ["sh", "scripts/start.sh"]

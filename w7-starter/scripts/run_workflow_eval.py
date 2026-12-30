@@ -22,6 +22,7 @@ from app.services.workflow import (
     create_report,
     reject_report,
     send_report,
+    submit_report,
 )
 
 TODAY = date(2026, 11, 20)
@@ -80,6 +81,7 @@ def run() -> list[dict]:
         # 1-3: ba project bình thường, duyệt rồi gửi.
         for i, pid in enumerate(["ALPHA", "BETA", "GAMMA"], start=1):
             r = create(pid)
+            submit_report(store, r["id"], "pm")
             approve_report(store, r["id"], "pm")
             sent = send_report(store, r["id"])
             ok = sent["status"] == "sent" and len(r["trace"]) >= 3
@@ -87,6 +89,7 @@ def run() -> list[dict]:
 
         # 4: PM từ chối -> gửi bị chặn.
         r = create("ALPHA")
+        submit_report(store, r["id"], "pm")
         reject_report(store, r["id"], "pm", "chưa đạt")
         try:
             send_report(store, r["id"])
@@ -100,10 +103,11 @@ def run() -> list[dict]:
             send_report(store, r["id"])
             record(5, "Gửi trước duyệt bị chặn", False, "gửi được", send_gated=False)
         except ConflictError:
-            record(5, "Gửi trước duyệt bị chặn", True, "409 khi awaiting_review", send_gated=True)
+            record(5, "Gửi trước duyệt bị chặn", True, "409 khi draft chưa submit/chưa duyệt", send_gated=True)
 
         # 6: duyệt/gửi hai lần -> lần hai chặn.
         r = create("ALPHA")
+        submit_report(store, r["id"], "pm")
         approve_report(store, r["id"], "pm")
         send_report(store, r["id"])
         try:
@@ -133,8 +137,8 @@ def run() -> list[dict]:
         def boom(ev):
             raise RuntimeError("OpenAI down")
         r = create("ALPHA", llm_fn=boom)
-        ok = r["status"] == "awaiting_review" and "template Python" in r["draft"]["sections"]["missing"]
-        record(10, "Lỗi gài: LLM lỗi", ok, "template fallback, awaiting_review", failure=True)
+        ok = r["status"] == "draft" and "template Python" in r["draft"]["sections"]["missing"]
+        record(10, "Lỗi gài: LLM lỗi", ok, "template fallback, draft chờ submit", failure=True)
 
     return results
 

@@ -23,7 +23,7 @@
   .ghost{background:#fff;border:1px solid #cfc6ab;color:var(--ink)}
   button:disabled{opacity:.45;cursor:not-allowed}
   .badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;font-weight:700;color:#fff}
-  .b-wait{background:var(--wait)} .b-ok{background:var(--ok)} .b-bad{background:var(--bad)} .b-sent{background:#14532d}
+  .b-draft{background:#6b6b6b} .b-wait{background:var(--wait)} .b-ok{background:var(--ok)} .b-bad{background:var(--bad)} .b-sent{background:#14532d}
   .meta{font-size:14px;color:var(--muted);margin:8px 0}
   .sec{white-space:pre-line;border-left:4px solid var(--gold);padding:8px 14px;margin:12px 0;background:#fdfaf2;border-radius:0 8px 8px 0}
   .sec b{color:var(--bordeaux)}
@@ -40,7 +40,7 @@
 <body>
 <header>
   <h1>AI Delivery Assistant — Báo cáo tuần</h1>
-  <p>Tuần 7: đăng nhập bằng bearer token · PM duyệt mới được gửi · viewer chỉ xem</p>
+  <p>Tuần 7: bearer token · PM duyệt mới được gửi · viewer chỉ xem project mình · stakeholder chỉ xem báo cáo đã gửi</p>
 </header>
 <main>
   <section class="card">
@@ -51,7 +51,7 @@
       <button class="ghost" id="btnMe">Kiểm tra đăng nhập</button>
       <span class="meta" id="meInfo"></span>
     </div>
-    <div class="row" style="margin-top:14px">
+    <div class="row" id="createRow" style="margin-top:14px">
       <div><label>Project xin báo cáo</label>
         <select id="project"><option>ALPHA</option><option>BETA</option><option>GAMMA</option></select></div>
       <div><label>Sprint</label><input id="sprint" type="number" value="12" style="width:80px"></div>
@@ -61,21 +61,84 @@
     <div class="msg" id="msgCreate"></div>
   </section>
 
+  <section class="card">
+    <h2>Danh sách báo cáo của project bạn</h2>
+    <div class="row">
+      <div><label>Lọc trạng thái</label>
+        <select id="filterStatus">
+          <option value="">Tất cả (chờ duyệt nổi đầu)</option>
+          <option value="awaiting_review">Chờ PM duyệt</option>
+          <option value="draft">Bản nháp (draft)</option>
+          <option value="rejected">Đã từ chối</option>
+          <option value="approved">Đã duyệt</option>
+          <option value="sent">Đã gửi</option>
+        </select></div>
+      <div><label>Tìm theo mã báo cáo</label>
+        <input id="filterQ" placeholder="rpt-..." style="width:180px"></div>
+      <button class="ghost" id="btnList">Tải danh sách</button>
+      <button class="gold" id="btnExport">Tải Excel (.xlsx)</button>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterMine"> Hàng chờ của tôi</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterSla"> Chờ duyệt quá 24 giờ</label>
+      <button class="primary" id="btnBulkApprove">Duyệt các bản đã chọn</button>
+    </div>
+    <p class="meta" id="listMeta">Chỉ thấy báo cáo thuộc project của token; 20 bản/trang, bấm một dòng để mở. Viewer tải được danh sách project mình; stakeholder chỉ thấy bản đã gửi.</p>
+    <table style="margin-top:12px"><thead><tr><th>Chọn</th><th>Mã</th><th>Project</th><th>Trạng thái</th><th>Người duyệt</th><th>Cảnh báo</th><th>Lần sửa</th><th>Tạo lúc</th></tr></thead>
+    <tbody id="listBody"></tbody></table>
+    <div class="row" style="margin-top:12px">
+      <button class="ghost" id="btnPrev">Trang trước</button>
+      <span class="meta" id="pageInfo"></span>
+      <button class="ghost" id="btnNext">Trang sau</button>
+    </div>
+  </section>
+
+  <section class="card" id="scheduleCard">
+    <h2>Lịch tự tạo báo cáo tuần</h2>
+    <div class="row">
+      <div><label>Thứ (0=thứ Hai ... 6=Chủ Nhật)</label><input id="scheduleWeekday" type="number" min="0" max="6" value="0" style="width:90px"></div>
+      <div><label>Giờ</label><input id="scheduleTime" type="time" value="09:00"></div>
+      <div><label>Sprint</label><input id="scheduleSprint" type="number" value="12" style="width:80px"></div>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="scheduleEnabled" checked> Bật lịch</label>
+      <button class="ghost" id="btnSaveSchedule">Lưu lịch</button>
+      <button class="gold" id="btnRunSchedule">Chạy lượt đến hạn</button>
+      <span class="meta" id="scheduleInfo"></span>
+    </div>
+    <p class="meta">Lịch lưu trong app. Worker nền chỉ chạy khi staging đặt SCHEDULE_WORKER=1; demo mặc định tắt để không tạo báo cáo bất ngờ, PM bấm chạy lượt đến hạn. Thông báo email/Slack cần kênh ngoài thật, chưa cài; cảnh báo trong app nằm ở danh sách.</p>
+  </section>
+
   <section class="card hidden" id="reportCard">
     <h2>2. Nháp báo cáo <span class="badge b-wait" id="statusBadge"></span></h2>
     <p class="meta" id="reportMeta"></p>
     <div id="sections"></div>
+    <div class="row" style="margin-top:14px">
+      <div><label>Gán người duyệt (tên đăng nhập)</label><input id="assignee" value="pm-alpha"></div>
+      <button class="ghost" id="btnAssign">Gán người duyệt</button>
+      <button class="ghost" id="btnCompare">So với kỳ trước</button>
+      <button class="ghost" id="btnPrint">In / Lưu PDF</button>
+    </div>
+    <div class="msg" id="msgCompare"></div>
+    <h2 style="margin-top:22px">Bình luận trao đổi</h2>
+    <div id="comments"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="commentBody" placeholder="Viết bình luận..." style="flex:1;min-width:260px">
+      <button class="gold" id="btnComment">Gửi bình luận</button>
+    </div>
     <details><summary>Xem JSON gốc (trace + bằng chứng)</summary><pre id="rawJson"></pre></details>
   </section>
 
   <section class="card hidden" id="reviewCard">
-    <h2>3. PM duyệt và gửi</h2>
+    <h2>3. Vòng đời: submit → duyệt/từ chối → revise → gửi</h2>
     <div class="row">
       <div><label>Lý do từ chối (nếu có)</label><input id="reason" value="thiếu số liệu"></div>
+      <button class="gold" id="btnSubmit">Submit để duyệt</button>
       <button class="gold" id="btnApprove">Duyệt</button>
+      <button class="ghost" id="btnRevise">Revise (sửa lại)</button>
       <button class="ghost" id="btnReject">Từ chối</button>
       <button class="primary" id="btnSend">Gửi báo cáo</button>
+      <button class="ghost" id="btnFreshness">Kiểm tra dữ kiện mới</button>
+      <button class="ghost" id="btnRefresh">Tạo lại nội dung</button>
     </div>
+    <p class="meta">Báo cáo là bản chụp tại thời điểm tạo: Jira đổi sau đó không tự sửa báo cáo. Kiểm tra dữ kiện mới chỉ so sánh và báo lệch; tạo lại nội dung chỉ PM làm được khi draft/rejected.</p>
+    <div class="msg" id="msgFreshness"></div>
     <div class="msg" id="msgReview"></div>
     <h2 style="margin-top:22px">Nhật ký kiểm tra (audit log)</h2>
     <table><thead><tr><th>Hành động</th><th>Người</th><th>Chi tiết</th><th>Lúc</th></tr></thead>
@@ -84,9 +147,13 @@
 </main>
 <script>
 let reportId = null;
+let currentRole = null;
+let currentStatus = null;
+let listPage = 1;
+let listTotalPages = 0;
 const $ = id => document.getElementById(id);
 const NAMES = {progress:"Tiến độ", blockers:"Đang bị chặn", risks:"Rủi ro", actions:"Hành động tiếp theo", missing:"Thiếu bằng chứng"};
-const BADGE = {awaiting_review:["Chờ PM duyệt","b-wait"], approved:["Đã duyệt","b-ok"], rejected:["Đã từ chối","b-bad"], sent:["Đã gửi","b-sent"]};
+const BADGE = {draft:["Bản nháp (draft)","b-draft"], awaiting_review:["Chờ PM duyệt","b-wait"], approved:["Đã duyệt","b-ok"], rejected:["Đã từ chối","b-bad"], sent:["Đã gửi","b-sent"]};
 
 function showMsg(el, text, ok){ el.textContent = text; el.className = "msg " + (ok ? "good" : "err"); }
 
@@ -114,22 +181,109 @@ function render(r){
   $("sections").innerHTML = Object.entries(r.draft.sections)
     .map(([k,v]) => `<div class="sec"><b>${esc(NAMES[k]||k)}</b><br>${esc(v)}</div>`).join("");
   $("rawJson").textContent = JSON.stringify(r, null, 2);
+  currentStatus = r.status;
+  const isPm = currentRole === "pm";
+  for (const id of ["btnSubmit","btnApprove","btnReject","btnRevise","btnSend","btnRefresh"]) {
+    $(id).classList.toggle("hidden", !isPm);
+  }
+  $("reason").closest("div").classList.toggle("hidden", !isPm);
+  $("btnSubmit").disabled = r.status !== "draft";
+  $("btnApprove").disabled = r.status !== "awaiting_review";
+  $("btnReject").disabled = r.status !== "awaiting_review";
+  $("btnRevise").disabled = r.status !== "rejected";
+  $("btnSend").disabled = r.status !== "approved";
+  $("btnRefresh").disabled = !["draft","rejected"].includes(r.status);
+  loadComments();
   $("auditBody").innerHTML = (r.audit||[])
     .map(a => `<tr><td>${esc(a.action)}</td><td>${esc(a.actor)}</td><td>${esc(a.detail||"")}</td><td>${esc(a.at)}</td></tr>`).join("");
 }
 
-$("btnMe").onclick = async () => {
+async function checkMe(){
   const {status, data} = await call("GET", "/me");
-  $("meInfo").textContent = status === 200
-    ? `Đã đăng nhập: ${data.user} · vai trò ${data.role} · project ${data.projects.join(", ")}`
-    : `Chưa đăng nhập được (${status}): ${data.detail||""}`;
-};
+  if (status === 200){
+    currentRole = data.role;
+    const roleText = {pm:"PM — tạo, submit, duyệt/từ chối, revise, gửi, tạo lại nội dung",
+      viewer:"Viewer — chỉ xem danh sách/chi tiết/audit project mình và tải Excel",
+      stakeholder:"Stakeholder — chỉ xem và tải danh sách báo cáo đã gửi"}[data.role] || data.role;
+    $("meInfo").textContent = `Đã đăng nhập: ${data.user} · ${roleText} · project ${data.projects.join(", ")}`;
+    $("createRow").classList.toggle("hidden", data.role !== "pm");
+    $("scheduleCard").classList.toggle("hidden", data.role !== "pm");
+    $("btnBulkApprove").classList.toggle("hidden", data.role !== "pm");
+    $("btnAssign").classList.toggle("hidden", data.role !== "pm");
+    $("assignee").closest("div").classList.toggle("hidden", data.role !== "pm");
+    if (currentStatus) {
+      const isPm = data.role === "pm";
+      for (const id of ["btnSubmit","btnApprove","btnReject","btnRevise","btnSend","btnRefresh"]) {
+        $(id).classList.toggle("hidden", !isPm);
+      }
+      $("reason").closest("div").classList.toggle("hidden", !isPm);
+    }
+  } else {
+    currentRole = null;
+    $("meInfo").textContent = `Chưa đăng nhập được (${status}): ${data.detail||""}`;
+  }
+  return status === 200;
+}
+$("btnMe").onclick = async () => { if (await checkMe()) { listPage = 1; loadList(); } };
 $("btnCreate").onclick = async () => {
   const {status, data} = await call("POST", "/reports", {
     project_id: $("project").value,
     sprint_id: Number($("sprint").value), today: $("today").value});
-  if (status === 201){ render(data); showMsg($("msgCreate"), "Đã tạo nháp, đang chờ PM duyệt.", true); }
+  if (status === 201){ render(data); loadList(); showMsg($("msgCreate"), "Đã tạo nháp ở draft. Bấm Submit để trình PM duyệt.", true); }
   else showMsg($("msgCreate"), `Bị chặn (${status}): ${data.detail||""}`, false);
+};
+function listQuery(page){
+  const params = new URLSearchParams({page: String(page), page_size: "20"});
+  if ($("filterStatus").value) params.set("status", $("filterStatus").value);
+  if ($("filterQ").value.trim()) params.set("q", $("filterQ").value.trim());
+  if ($("filterMine").checked) params.set("mine", "true");
+  if ($("filterSla").checked) params.set("sla_overdue", "true");
+  return params;
+}
+async function loadList(){
+  const {status, data} = await call("GET", "/reports?" + listQuery(listPage));
+  if (status !== 200){ $("listBody").innerHTML = `<tr><td colspan="8">Không tải được (${status}): ${esc(data.detail||"")}</td></tr>`; return; }
+  listTotalPages = data.total_pages || 0;
+  $("pageInfo").textContent = `Trang ${data.page}/${Math.max(listTotalPages,1)} · tổng ${data.total} báo cáo khớp bộ lọc`;
+  $("btnPrev").disabled = listPage <= 1;
+  $("btnNext").disabled = listPage >= listTotalPages;
+  $("listBody").innerHTML = (data.reports||[]).map(r =>
+    `<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><input type="checkbox" class="bulkPick" value="${esc(r.id)}" ${r.status==="awaiting_review" && currentRole==="pm" ? "" : "disabled"}></td><td>${esc(r.id)}</td><td>${esc(r.project_id)}</td><td>${esc((BADGE[r.status]||[r.status])[0])}</td><td>${esc(r.assignee||"chưa gán")}</td><td>${r.sla_overdue ? `<b style="color:var(--bad)">Chờ ${esc(r.waiting_hours)} giờ</b>` : ""}</td><td>${esc(r.revision||0)}</td><td>${esc(r.created_at)}</td></tr>`).join("")
+    || `<tr><td colspan="8">Không có báo cáo nào khớp bộ lọc.</td></tr>`;
+  document.querySelectorAll("#listBody tr[data-id]").forEach(tr =>
+    tr.onclick = async (event) => { if (event.target.classList.contains("bulkPick")) return;
+      const {status, data} = await call("GET", `/reports/${tr.dataset.id}`);
+      if (status === 200) render(data); else showMsg($("msgCreate"), `Không mở được (${status}): ${data.detail||""}`, false); });
+}
+$("btnList").onclick = () => { listPage = 1; loadList(); };
+$("filterMine").onchange = () => { listPage = 1; loadList(); };
+$("filterSla").onchange = () => { listPage = 1; loadList(); };
+$("filterStatus").onchange = () => { listPage = 1; loadList(); };
+$("filterQ").onkeydown = e => { if (e.key === "Enter") { listPage = 1; loadList(); } };
+$("btnPrev").onclick = () => { if (listPage > 1) { listPage--; loadList(); } };
+$("btnNext").onclick = () => { if (listPage < listTotalPages) { listPage++; loadList(); } };
+$("btnExport").onclick = async () => {
+  const params = new URLSearchParams();
+  if ($("filterStatus").value) params.set("status", $("filterStatus").value);
+  if ($("filterQ").value.trim()) params.set("q", $("filterQ").value.trim());
+  const r = await fetch("/reports/export.xlsx?" + params, {
+    headers: {"Authorization": "Bearer " + $("token").value.trim()}});
+  if (!r.ok){ showMsg($("msgCreate"), `Không tải Excel được (${r.status})`, false); return; }
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = "danh-sach-bao-cao.xlsx"; a.click();
+  URL.revokeObjectURL(url);
+  showMsg($("msgCreate"), "Đã tải danh sách Excel theo bộ lọc hiện tại.", true);
+};
+$("btnSubmit").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/submit`);
+  if (status === 200){ render(data); showMsg($("msgReview"), "Đã submit, đang chờ PM duyệt.", true); loadList(); }
+  else showMsg($("msgReview"), `Không submit được (${status}): ${data.detail||""}`, false);
+};
+$("btnRevise").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/revise`, {note: "bổ sung theo lý do từ chối"});
+  if (status === 200){ render(data); showMsg($("msgReview"), "Đã revise về draft. Sửa xong bấm Submit lại.", true); loadList(); }
+  else showMsg($("msgReview"), `Không revise được (${status}): ${data.detail||""}`, false);
 };
 $("btnApprove").onclick = async () => {
   const {status, data} = await call("POST", `/reports/${reportId}/approve`, {});
@@ -139,7 +293,7 @@ $("btnApprove").onclick = async () => {
 $("btnReject").onclick = async () => {
   const {status, data} = await call("POST", `/reports/${reportId}/reject`,
     {reason: $("reason").value});
-  if (status === 200){ render(data); showMsg($("msgReview"), "Đã từ chối. Báo cáo này không gửi được nữa.", true); }
+  if (status === 200){ render(data); showMsg($("msgReview"), "Đã từ chối. Bấm Revise để mở bản sửa về draft, sửa xong Submit lại.", true); }
   else showMsg($("msgReview"), `Không từ chối được (${status}): ${data.detail||""}`, false);
 };
 $("btnSend").onclick = async () => {
@@ -147,6 +301,79 @@ $("btnSend").onclick = async () => {
   if (status === 200){ render(data); showMsg($("msgReview"), "Đã gửi (mô phỏng, đã ghi audit log).", true); }
   else showMsg($("msgReview"), `Chưa gửi được (${status}): ${data.detail||""}`, false);
 };
+$("btnFreshness").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/freshness`);
+  if (status !== 200){ showMsg($("msgFreshness"), `Không kiểm tra được (${status}): ${data.detail||""}`, false); return; }
+  if (!data.changed){
+    showMsg($("msgFreshness"), "Dữ kiện hiện tại còn khớp bản chụp: tổng issue, quá hạn, bị chặn và citation không đổi.", true);
+    return;
+  }
+  const diffs = data.differences.map(d =>
+    `${d.label}: bản chụp ${JSON.stringify(d.snapshot)} → hiện tại ${JSON.stringify(d.current)}`).join("; ");
+  showMsg($("msgFreshness"), `Dữ kiện đã lệch. ${diffs}. ${data.action_hint}`, false);
+};
+$("btnRefresh").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/refresh`);
+  if (status === 200){ render(data); loadList();
+    showMsg($("msgFreshness"), `Đã tạo lại nội dung từ dữ kiện mới, lần sửa ${data.draft.revision}, audit ghi refreshed.`, true); }
+  else showMsg($("msgFreshness"), `Không tạo lại được (${status}): ${data.detail||""}`, false);
+};
+$("btnBulkApprove").onclick = async () => {
+  const ids = [...document.querySelectorAll(".bulkPick:checked")].map(x => x.value);
+  if (!ids.length){ showMsg($("msgCreate"), "Chưa chọn báo cáo chờ duyệt nào.", false); return; }
+  const {status, data} = await call("POST", "/reports/bulk-approve", {report_ids: ids});
+  if (status !== 200){ showMsg($("msgCreate"), `Không duyệt hàng loạt được (${status}): ${data.detail||""}`, false); return; }
+  const detail = data.results.map(r => `${r.id}: ${r.ok ? "đã duyệt" : "không duyệt — " + r.error}`).join("; ");
+  showMsg($("msgCreate"), `Duyệt hàng loạt ${data.approved}/${data.total}. ${detail}`, data.approved === data.total);
+  loadList();
+};
+async function loadComments(){
+  if (!reportId) return;
+  const {status, data} = await call("GET", `/reports/${reportId}/comments`);
+  $("comments").innerHTML = status === 200
+    ? (data.comments.map(c => `<div class="sec"><b>${esc(c.author)} (${esc(c.role)})</b> · ${esc(c.at)}<br>${esc(c.body)}</div>`).join("") || '<p class="meta">Chưa có bình luận.</p>')
+    : `<p class="meta">Không tải được bình luận (${status}).</p>`;
+}
+$("btnComment").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/comments`, {body: $("commentBody").value});
+  if (status === 201){ $("commentBody").value = ""; loadComments(); }
+  else showMsg($("msgCompare"), `Không gửi bình luận được (${status}): ${data.detail||""}`, false);
+};
+$("btnAssign").onclick = async () => {
+  const {status, data} = await call("POST", `/reports/${reportId}/assign`, {assignee: $("assignee").value.trim()});
+  if (status === 200){ render(data); loadList(); showMsg($("msgCompare"), `Đã gán người duyệt ${$("assignee").value.trim()}.`, true); }
+  else showMsg($("msgCompare"), `Không gán được (${status}): ${data.detail||""}`, false);
+};
+$("btnCompare").onclick = async () => {
+  const {status, data} = await call("GET", `/reports/${reportId}/compare-previous`);
+  if (status !== 200){ showMsg($("msgCompare"), `Không so được (${status}): ${data.detail||""}`, false); return; }
+  if (!data.previous){ showMsg($("msgCompare"), data.message, true); return; }
+  const diffs = data.differences.map(d => `${d.label}: kỳ trước ${JSON.stringify(d.previous)} → kỳ này ${JSON.stringify(d.current)}`).join("; ");
+  showMsg($("msgCompare"), `So với ${data.previous.id}: ${diffs || "không đổi quá hạn/bị chặn."}`, true);
+};
+$("btnPrint").onclick = async () => {
+  const r = await fetch(`/reports/${reportId}/print`, {headers: {"Authorization": "Bearer " + $("token").value.trim()}});
+  if (!r.ok){ showMsg($("msgCompare"), `Không mở trang in được (${r.status})`, false); return; }
+  const url = URL.createObjectURL(new Blob([await r.text()], {type: "text/html"}));
+  window.open(url, "_blank");
+};
+$("btnSaveSchedule").onclick = async () => {
+  const {status, data} = await call("PUT", "/schedules", {
+    project_id: $("project").value, enabled: $("scheduleEnabled").checked,
+    weekday: Number($("scheduleWeekday").value), time: $("scheduleTime").value,
+    sprint_id: Number($("scheduleSprint").value)});
+  $("scheduleInfo").textContent = status === 200
+    ? `Đã lưu lịch ${data.schedule.project_id}, lần chạy kế tiếp ${data.schedule.next_run_at}`
+    : `Không lưu được (${status}): ${data.detail||""}`;
+};
+$("btnRunSchedule").onclick = async () => {
+  const {status, data} = await call("POST", `/schedules/${$("project").value}/run-due`);
+  $("scheduleInfo").textContent = status === 200
+    ? (data.created ? `Đã tự tạo nháp ${data.report.id}, lần kế tiếp ${data.next_run_at}` : data.reason)
+    : `Không chạy lịch được (${status}): ${data.detail||""}`;
+  if (status === 200 && data.created) loadList();
+};
+checkMe().then(ok => { if (ok) loadList(); });
 </script>
 </body>
 </html>

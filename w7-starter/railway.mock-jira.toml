@@ -1,0 +1,13 @@
+# Railway service "mock-jira": Root Directory=/w7-starter,
+# Railway Config File=/w7-starter/railway.mock-jira.toml.
+# Không tạo public domain cho service này; app gọi qua private network.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "sh scripts/start.sh"
+healthcheckPath = "/health"
+healthcheckTimeout = 300
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

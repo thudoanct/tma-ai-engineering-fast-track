@@ -37,6 +37,10 @@ class RejectRequest(StrictModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class ReviseRequest(StrictModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
 class AskRequest(StrictModel):
     project_id: ProjectId
     question: str = Field(min_length=1, max_length=2000)
@@ -58,3 +62,23 @@ class IssueDetailsArgs(StrictModel):
 
 class ProjectInfoArgs(StrictModel):
     project_id: ProjectId
+
+
+class CommentRequest(StrictModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class AssignRequest(StrictModel):
+    assignee: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{1,63}$")
+
+
+class BulkApproveRequest(StrictModel):
+    report_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+class ScheduleRequest(StrictModel):
+    project_id: ProjectId
+    enabled: bool = True
+    weekday: int = Field(ge=0, le=6)  # 0=thứ Hai ... 6=Chủ Nhật
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    sprint_id: int = Field(default=12, ge=1, le=999)

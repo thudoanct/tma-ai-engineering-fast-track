@@ -1,4 +1,5 @@
-# CI Tuần 7: lint -> test -> eval/security -> build image.
+# CI/CD Tuần 7: lint -> test -> eval/security -> build image ->
+# deploy Railway (chỉ khi repo có secret RAILWAY_TOKEN).
 # File này phải nằm ở GỐC repo GitHub mới chạy; README_W7.md có lệnh
 # chép nguyên thư mục .github từ w7-starter lên gốc kit/repo.
 name: w7-ci
@@ -39,7 +40,7 @@ jobs:
       - name: Kiểm tra không commit .env/secret
         run: |
           test ! -f .env
-          ! grep -RInE "sk-[A-Za-z0-9]{20,}" app scripts tests prompts README_W7.md SUBMISSION_W07.md SECURITY_W07.md
+          ! grep -RInE "sk-[A-Za-z0-9]{20,}" app scripts tests prompts README_W7.md SUBMISSION_W07.md SECURITY_W07.md railway.toml railway.mock-jira.toml
 
   build-image:
     runs-on: ubuntu-latest
@@ -51,3 +52,42 @@ jobs:
       - name: Kiểm tra docker compose hợp lệ
         working-directory: w7-starter
         run: docker compose config --quiet
+
+  deploy-railway:
+    name: Deploy Railway staging (nếu đã cấu hình)
+    runs-on: ubuntu-latest
+    needs: build-image
+    # Chỉ deploy code đã qua CI trên branch week7; PR không deploy.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/week7'
+    container: ghcr.io/railwayapp/cli:latest
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_APP_SERVICE: ${{ vars.RAILWAY_APP_SERVICE }}
+      RAILWAY_MOCK_JIRA_SERVICE: ${{ vars.RAILWAY_MOCK_JIRA_SERVICE }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiểm tra đã cấu hình Railway chưa
+        id: railway
+        shell: sh
+        run: |
+          if [ -n "$RAILWAY_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Đã có RAILWAY_TOKEN: deploy app + mock-jira lên Railway."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Chưa có secret RAILWAY_TOKEN: bỏ qua deploy, CI vẫn xanh."
+            echo "Tạo project token ở Railway Project Settings > Tokens,"
+            echo "rồi thêm GitHub repo secret RAILWAY_TOKEN."
+          fi
+      - name: Deploy mock-jira lên Railway
+        if: steps.railway.outputs.enabled == 'true'
+        shell: sh
+        run: |
+          service="${RAILWAY_MOCK_JIRA_SERVICE:-mock-jira}"
+          railway up ./w7-starter --path-as-root --service "$service" --ci
+      - name: Deploy app lên Railway
+        if: steps.railway.outputs.enabled == 'true'
+        shell: sh
+        run: |
+          service="${RAILWAY_APP_SERVICE:-app}"
+          railway up ./w7-starter --path-as-root --service "$service" --ci

@@ -3,7 +3,7 @@
 Thay cơ chế dạy học của kit (client tự khai allowed_project /
 header X-Allowed-Project) bằng token phía server: client chỉ gửi
 ``Authorization: Bearer <token>``, server tự tra token ra người dùng,
-vai trò (pm/viewer) và danh sách project được phép. Client không tự
+vai trò (pm/viewer/stakeholder) và danh sách project được phép. Client không tự
 khai quyền được nữa.
 
 Cấu hình qua biến môi trường AUTH_TOKENS_JSON trong .env, ví dụ:
@@ -26,11 +26,12 @@ from dataclasses import dataclass
 DEMO_TOKENS = {
     "pm-alpha-token-demo": {"user": "pm-alpha", "role": "pm", "projects": ["ALPHA"]},
     "viewer-alpha-token-demo": {"user": "viewer-alpha", "role": "viewer", "projects": ["ALPHA"]},
+    "stakeholder-alpha-token-demo": {"user": "stakeholder-alpha", "role": "stakeholder", "projects": ["ALPHA"]},
     "pm-beta-token-demo": {"user": "pm-beta", "role": "pm", "projects": ["BETA"]},
     "pm-gamma-token-demo": {"user": "pm-gamma", "role": "pm", "projects": ["GAMMA"]},
 }
 
-ROLES = ("pm", "viewer")
+ROLES = ("pm", "viewer", "stakeholder")
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,13 @@ class Principal:
     def can_manage(self, project_id: str) -> bool:
         """Tạo nháp/duyệt/từ chối/gửi: chỉ PM của đúng project."""
         return self.role == "pm" and self.can_view(project_id)
+
+    def can_view_report(self, report: dict) -> bool:
+        """PM/viewer xem mọi trạng thái project mình; stakeholder
+        (bên liên quan ngoài đội) chỉ xem báo cáo đã gửi."""
+        if not self.can_view(str(report.get("project_id"))):
+            return False
+        return self.role != "stakeholder" or report.get("status") == "sent"
 
 
 class AuthError(Exception):
