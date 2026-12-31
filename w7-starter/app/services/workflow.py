@@ -94,6 +94,17 @@ class ReportStore:
                         id INTEGER PRIMARY KEY AUTOINCREMENT, report_id TEXT,
                         author TEXT, role TEXT, body TEXT, at TEXT)"""
                 )
+                for stmt in (
+                    "CREATE INDEX IF NOT EXISTS idx_reports_project_status_created "
+                    "ON reports(project_id, status, created_at DESC)",
+                    "CREATE INDEX IF NOT EXISTS idx_reports_project_updated "
+                    "ON reports(project_id, updated_at)",
+                    "CREATE INDEX IF NOT EXISTS idx_reports_assignee "
+                    "ON reports(json_extract(draft, '$.assignee'))",
+                    "CREATE INDEX IF NOT EXISTS idx_reports_sprint "
+                    "ON reports(json_extract(evidence, '$.sprint_id'))",
+                ):
+                    c.execute(stmt)
                 c.execute(
                     """CREATE TABLE IF NOT EXISTS report_schedules(
                         project_id TEXT PRIMARY KEY, enabled INTEGER,
@@ -140,6 +151,21 @@ class ReportStore:
                             "CREATE INDEX IF NOT EXISTS idx_audit_report "
                             "ON audit_log(report_id, id)"
                         )
+                        for stmt in (
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_reports_project_status_created ON reports"
+                            "(project_id, status, created_at DESC)",
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_reports_project_updated ON reports"
+                            "(project_id, updated_at)",
+                            "CREATE INDEX IF NOT EXISTS idx_reports_assignee "
+                            "ON reports((draft->>'assignee'))",
+                            "CREATE INDEX IF NOT EXISTS idx_reports_creator "
+                            "ON reports((draft->>'created_by'))",
+                            "CREATE INDEX IF NOT EXISTS idx_reports_sprint "
+                            "ON reports(((evidence->>'sprint_id')::int))",
+                        ):
+                            cur.execute(stmt)
                         cur.execute(
                             """CREATE TABLE IF NOT EXISTS report_comments(
                                 id BIGSERIAL PRIMARY KEY, report_id TEXT,
@@ -266,40 +292,125 @@ class ReportStore:
             return None
         return self._row_to_report(row)
 
-    def query_reports(self, project_ids: list[str], *, status: str | None = None,
-                      q: str | None = None, assignee: str | None = None,
-                      sla_overdue_before: str | None = None,
+    def _report_where(self, project_ids, *, status=None, q=None,
+                      assignee=None, sla_overdue_before=None,
+                      project_id=None, sprint_id=None, creator=None,
+                      created_from=None, created_to=None,
+                      updated_from=None, updated_to=None,
+                      has_blocker=False, has_overdue=False,
+                      missing_evidence=False, freshness_changed=False):
+        """Dựng WHERE dùng chung cho danh sách + facet, hai backend.
+
+        Mọi lọc chạy trong SQL và chỉ trong project của token, nên
+        kho trăm ngàn bản vẫn chỉ trả một trang. Tìm q quét mã, nội
+        dung nháp và bằng chứng (chứa issue key/citation/từ khóa).
+        """
+        pg = self.backend == "postgresql"
+        ph = "%s" if pg else "?"
+        where = [f"project_id = ANY({ph})" if pg else
+                 f"project_id IN ({','.join('?' * len(project_ids))})"]
+        params: list = [project_ids] if pg else list(project_ids)
+        def add(clause, value):
+            where.append(clause)
+            params.append(value)
+        if project_id:
+            add(f"project_id = {ph}", project_id)
+        if status:
+            add(f"status = {ph}", status)
+        if q:
+            like = "ILIKE" if pg else "LIKE"
+            cast = "::text" if pg else ""
+            where.append(f"(id {like} {ph} OR draft{cast} {like} {ph} "
+                         f"OR evidence{cast} {like} {ph})")
+            params.extend([f"%{q}%"] * 3)
+        if assignee:
+            add(f"draft->>'assignee' = {ph}" if pg else
+                f"json_extract(draft, '$.assignee') = {ph}", assignee)
+        if creator:
+            add(f"draft->>'created_by' = {ph}" if pg else
+                f"json_extract(draft, '$.created_by') = {ph}", creator)
+        if sprint_id is not None:
+            add("COALESCE((evidence->>'sprint_id')::int, 12) = %s" if pg else
+                "COALESCE(json_extract(evidence, '$.sprint_id'), 12) = ?",
+                sprint_id)
+        for column, value, op in (
+                ("created_at", created_from, ">="),
+                ("created_at", created_to, "<"),
+                ("updated_at", updated_from, ">="),
+                ("updated_at", updated_to, "<")):
+            if value:
+                add(f"{column} {op} {ph}", value)
+        if sla_overdue_before:
+            add(f"status = 'awaiting_review' AND updated_at < {ph}",
+                sla_overdue_before)
+        if has_blocker:
+            where.append(
+                "jsonb_array_length(COALESCE("
+                "evidence->'analysis'->'blockers', '[]'::jsonb)) > 0" if pg else
+                "json_array_length(COALESCE(json_extract(evidence, "
+                "'$.analysis.blockers'), '[]')) > 0")
+        if has_overdue:
+            where.append(
+                "jsonb_array_length(COALESCE("
+                "evidence->'analysis'->'overdue', '[]'::jsonb)) > 0" if pg else
+                "json_array_length(COALESCE(json_extract(evidence, "
+                "'$.analysis.overdue'), '[]')) > 0")
+        if missing_evidence:
+            where.append(
+                "jsonb_array_length(COALESCE(evidence->'missing', "
+                "'[]'::jsonb)) > 0" if pg else
+                "json_array_length(COALESCE(json_extract(evidence, "
+                "'$.missing'), '[]')) > 0")
+        if freshness_changed:
+            where.append(
+                "COALESCE((draft->>'freshness_changed')::boolean, false)"
+                if pg else
+                "COALESCE(json_extract(draft, '$.freshness_changed'), 0) = 1")
+        return " AND ".join(where), params
+
+    _SORTS = {
+        # Hàng chờ PM: chờ duyệt nổi đầu, trong nhóm mới nhất trước.
+        "priority": ("CASE status WHEN 'awaiting_review' THEN 0 "
+                     "WHEN 'draft' THEN 1 WHEN 'rejected' THEN 2 "
+                     "WHEN 'approved' THEN 3 ELSE 4 END, "
+                     "created_at DESC, id DESC"),
+        # Bản chờ duyệt lâu nhất (updated_at cũ nhất) xử lý trước.
+        "waiting_longest": ("CASE status WHEN 'awaiting_review' THEN 0 "
+                            "ELSE 1 END, updated_at ASC, id ASC"),
+        "newest": "created_at DESC, id DESC",
+        "oldest": "created_at ASC, id ASC",
+        "updated_newest": "updated_at DESC, id DESC",
+    }
+
+    def query_reports(self, project_ids: list[str], *, status=None,
+                      q=None, assignee=None, sla_overdue_before=None,
+                      project_id=None, sprint_id=None, creator=None,
+                      created_from=None, created_to=None,
+                      updated_from=None, updated_to=None,
+                      has_blocker=False, has_overdue=False,
+                      missing_evidence=False, freshness_changed=False,
+                      sort: str = "priority",
                       page: int = 1,
                       page_size: int = 20) -> tuple[list[dict], int]:
-        """Danh sách có lọc/tìm/phân trang, chỉ trong project được phép.
+        """Danh sách lọc/tìm/sắp xếp/phân trang phía server.
 
-        Không lọc trạng thái thì báo cáo chờ duyệt nổi đầu để PM xử lý
-        hàng chờ trước; trong cùng nhóm trạng thái, mới nhất trước.
-        Lọc một trạng thái cụ thể thì thuần mới nhất trước. Trả thêm
-        tổng số bản khớp bộ lọc để giao diện hiện số trang.
+        Chỉ trả một trang (mặc định 20) kèm tổng số khớp bộ lọc;
+        không tải toàn bộ kho về giao diện.
         """
         if not project_ids:
             return [], 0
         offset = (page - 1) * page_size
-        priority = ("CASE status WHEN 'awaiting_review' THEN 0 "
-                    "WHEN 'draft' THEN 1 WHEN 'rejected' THEN 2 "
-                    "WHEN 'approved' THEN 3 ELSE 4 END")
+        order = self._SORTS.get(sort, self._SORTS["priority"])
+        clause, params = self._report_where(
+            project_ids, status=status, q=q, assignee=assignee,
+            sla_overdue_before=sla_overdue_before, project_id=project_id,
+            sprint_id=sprint_id, creator=creator,
+            created_from=created_from, created_to=created_to,
+            updated_from=updated_from, updated_to=updated_to,
+            has_blocker=has_blocker, has_overdue=has_overdue,
+            missing_evidence=missing_evidence,
+            freshness_changed=freshness_changed)
         if self.backend == "postgresql":
-            where = ["project_id = ANY(%s)"]
-            params: list = [project_ids]
-            if status:
-                where.append("status = %s")
-                params.append(status)
-            if q:
-                where.append("id ILIKE %s")
-                params.append(f"%{q}%")
-            if assignee:
-                where.append("draft->>'assignee' = %s")
-                params.append(assignee)
-            if sla_overdue_before:
-                where.append("status = 'awaiting_review' AND updated_at < %s")
-                params.append(sla_overdue_before)
-            clause = " AND ".join(where)
             with self._pg_conn() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
@@ -309,40 +420,52 @@ class ReportStore:
                         "SELECT id, project_id, status, reviewer, "
                         "reject_reason, draft, evidence, trace, "
                         f"created_at, updated_at FROM reports WHERE {clause} "
-                        f"ORDER BY {priority}, created_at DESC, id DESC "
-                        "LIMIT %s OFFSET %s",
+                        f"ORDER BY {order} LIMIT %s OFFSET %s",
                         (*params, page_size, offset),
                     )
                     rows = cur.fetchall()
                     cols = [d[0] for d in cur.description]
             return [self._row_to_report(dict(zip(cols, r))) for r in rows], total
-        marks = ",".join("?" * len(project_ids))
-        where = [f"project_id IN ({marks})"]
-        params = list(project_ids)
-        if status:
-            where.append("status = ?")
-            params.append(status)
-        if q:
-            where.append("id LIKE ?")
-            params.append(f"%{q}%")
-        if assignee:
-            where.append("json_extract(draft, '$.assignee') = ?")
-            params.append(assignee)
-        if sla_overdue_before:
-            where.append("status = 'awaiting_review' AND updated_at < ?")
-            params.append(sla_overdue_before)
-        clause = " AND ".join(where)
         with self._conn() as c:
             total = int(c.execute(
                 f"SELECT COUNT(*) FROM reports WHERE {clause}", params
             ).fetchone()[0])
             rows = c.execute(
                 f"SELECT * FROM reports WHERE {clause} "
-                f"ORDER BY {priority}, created_at DESC, id DESC "
-                "LIMIT ? OFFSET ?",
+                f"ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, page_size, offset),
             ).fetchall()
         return [self._row_to_report(r) for r in rows], total
+
+    def report_facets(self, project_ids: list[str], **filters) -> dict:
+        """Đếm theo trạng thái với mọi lọc khác giữ nguyên.
+
+        PM nhìn thấy hàng chờ còn bao nhiêu bản mỗi trạng thái trước
+        khi bấm lọc, thay vì đoán. Stakeholder được ép status=sent ở
+        tầng API trước khi gọi nên facet không lộ bản chưa gửi.
+        """
+        counts = {name: 0 for name in
+                  ("draft", "awaiting_review", "approved", "rejected", "sent")}
+        if not project_ids:
+            return counts
+        filters.pop("status", None)
+        clause, params = self._report_where(project_ids, **filters)
+        if self.backend == "postgresql":
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"SELECT status, COUNT(*) FROM reports "
+                        f"WHERE {clause} GROUP BY status", params)
+                    rows = cur.fetchall()
+        else:
+            with self._conn() as c:
+                rows = c.execute(
+                    f"SELECT status, COUNT(*) FROM reports "
+                    f"WHERE {clause} GROUP BY status", params).fetchall()
+        for name, count in rows:
+            if name in counts:
+                counts[name] = int(count)
+        return counts
 
     def list_reports(self, project_ids: list[str], limit: int = 50) -> list[dict]:
         """Tương thích cũ: một trang đầu, tối đa ``limit`` bản."""
@@ -708,7 +831,8 @@ def create_report(store: ReportStore, *, project_id: str, allowed_project: str,
         "status": "draft",
         "reviewer": None,
         "reject_reason": None,
-        "draft": {"sections": sections, "text": draft_text, "revision": 0},
+        "draft": {"sections": sections, "text": draft_text, "revision": 0,
+                  "created_by": actor, "freshness_changed": False},
         "evidence": evidence,
         "trace": trace,
         "created_at": _now(),
@@ -782,6 +906,10 @@ def check_report_freshness(store: ReportStore, report_id: str, actor: str,
         "can_refresh": can_refresh, "snapshot": snapshot,
         "current": current, "differences": differences, "action_hint": hint,
     }
+    report["draft"] = {**report["draft"],
+                       "freshness_changed": changed,
+                       "freshness_checked_at": result["checked_at"]}
+    store.save_if_status(report, report["status"])
     store.audit(report_id, "freshness_checked", actor,
                 "changed=true" if changed else "changed=false")
     return redact(result)
@@ -826,7 +954,8 @@ def refresh_report(store: ReportStore, report_id: str, actor: str, *,
     revision = int(report["draft"].get("revision", 0)) + 1
     report["evidence"] = evidence
     report["draft"] = {**report["draft"], "sections": sections,
-                       "text": draft_text, "revision": revision}
+                       "text": draft_text, "revision": revision,
+                       "freshness_changed": False}
     report["trace"].extend(trace_steps)
     report["trace"].append({
         "step": "refresh", "status": "ok",

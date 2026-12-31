@@ -170,5 +170,13 @@ s2, r2 = call("POST", "/schedules/ALPHA/run-due")
 check("lịch tự tạo: lưu cấu hình, chưa đến hạn không tạo trùng",
       s == 200 and s2 == 200 and r2.get("created") is False, f"mã {s}/{s2}")
 
+s, r = call("GET", "/reports?mine=true&has_blocker=true"
+            "&sort=waiting_longest&q=ALPHA-103")
+check("lọc PM kết hợp: hàng chờ + blocker + tìm issue + facet",
+      s == 200 and "facets" in r
+      and all(x.get("blocker_count", 0) >= 1 for x in r.get("reports", [])),
+      f"mã {s}, tổng {r.get('total')}, facet chờ duyệt "
+      f"{(r.get('facets') or {}).get('awaiting_review')}")
+
 print(f"\nTổng: {sum(results)}/{len(results)} PASS.")
 raise SystemExit(0 if all(results) else 1)

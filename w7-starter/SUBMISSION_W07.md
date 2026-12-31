@@ -93,15 +93,15 @@ Chạy trong `w7-starter`, cửa sổ riêng, đã kích hoạt venv:
 | Hạng mục | Kỳ vọng | Kết quả kiểm chứng | Máy học viên |
 |---|---|---|---|
 | ruff lint | sạch | sạch | CI w7-ci #5 xanh 2m12 (lint đạt) |
-| pytest | toàn bộ passed | 46 passed | 46 passed (30/12) |
-| Security SEC-01..10 | 10/10 PASS | 10/10 PASS | chưa ghi riêng; run_all_checks 31/31 chung (30/12) |
-| Workflow eval | ≥9/10 | 10/10 | chưa ghi riêng; run_all_checks 31/31 chung (30/12) |
-| Send gated by approval | 100% | 7/7 | chưa ghi riêng; run_all_checks 31/31 chung (30/12) |
-| Lỗi gài an toàn | 3/3 | 3/3 | chưa ghi riêng; run_all_checks 31/31 chung (30/12) |
-| run_all_checks qua API thật | 31/31 PASS | 31/31 PASS | 31/31 PASS (30/12) |
+| pytest | toàn bộ passed | 48 passed | 48 passed (31/12) |
+| Security SEC-01..10 | 10/10 PASS | 10/10 PASS | chưa ghi riêng; run_all_checks 32/32 chung (31/12) |
+| Workflow eval | ≥9/10 | 10/10 | chưa ghi riêng; run_all_checks 32/32 chung (31/12) |
+| Send gated by approval | 100% | 7/7 | chưa ghi riêng; run_all_checks 32/32 chung (31/12) |
+| Lỗi gài an toàn | 3/3 | 3/3 | chưa ghi riêng; run_all_checks 32/32 chung (31/12) |
+| run_all_checks qua API thật | 32/32 PASS | 32/32 PASS | 32/32 PASS (31/12) |
 | docker compose up --build | app+mock+db lên, /health ok | chưa chạy (môi trường đóng gói không có Docker) | chưa ghi số riêng trong bản này |
 
-Health máy học viên 30/12: `{"status":"ok","report_store":"postgresql"}`.
+Health máy học viên 31/12: `{"status":"ok","report_store":"postgresql"}`.
 Báo cáo security chi tiết: SECURITY_W07.md. Log/trace mẫu đã xóa
 secret: lấy từ cửa sổ API 8000 sau khi chạy payload mục 5 (log chỉ
 có method/path/status/latency/request_id) và trường `trace`/`audit`
@@ -207,10 +207,27 @@ BỔ SUNG 30/12/2026 — PM DÙNG THẬT: DANH SÁCH LỚN, EXCEL, BẢN CHỤP,
 BÌNH LUẬN, HÀNG CHỜ, DUYỆT LOẠT, SO KỲ, IN/PDF, LỊCH TỰ TẠO
 ====================================================================
 ĐÃ CÀI, demo live được:
-1. Danh sách quy mô lớn: GET /reports?status=awaiting_review&q=rpt-&page=1&page_size=20
-   Phân trang mặc định 20/trang, lọc trạng thái, tìm theo mã, tổng
-   số/trang; không lọc thì chờ duyệt nổi đầu, cùng nhóm mới nhất
-   trước. status/page/page_size sai khuôn bị 422.
+1. Danh sách quy mô lớn — PM tìm trong trăm ngàn bản bằng bộ lọc
+   phía server, giao diện chỉ tải 20 bản/trang:
+   Nút nhanh trên UI: Hàng chờ của tôi / Quá hạn duyệt 24 giờ /
+   Có blocker / Dữ kiện đã lệch / Tất cả.
+   Lọc kết hợp: trạng thái, project theo token, sprint, người tạo,
+   người được gán duyệt, khoảng ngày tạo, có blocker, có issue quá
+   hạn, thiếu bằng chứng, dữ kiện đã lệch (freshness), chờ duyệt
+   quá 24 giờ (SLA), hàng chờ của tôi. Tìm q quét mã báo cáo, nội
+   dung nháp và bằng chứng nên gõ ALPHA-103 hay REQ-04 cũng ra.
+   Sắp xếp: ưu tiên hàng chờ / chờ duyệt lâu nhất / mới nhất /
+   cũ nhất / cập nhật gần nhất. Trả kèm facets đếm theo trạng thái
+   với các lọc khác giữ nguyên; stakeholder facet chỉ lộ số sent.
+   Ví dụ nguyên văn:
+   GET /reports?mine=true&sla_overdue=true&sort=waiting_longest&page=1&page_size=20
+   GET /reports?sprint_id=12&has_blocker=true&q=ALPHA-103
+   GET /reports?created_from=2026-12-01&created_to=2026-12-31&status=sent
+   Index PostgreSQL: (project_id, status, created_at DESC),
+   (project_id, updated_at), assignee, creator, sprint. Ngày/sort/
+   status sai khuôn bị 422; project ngoài token trả rỗng, không lộ.
+   Bản lọc mới đã chạy thật trên máy Thư 31/12/2026: pytest
+   48 passed, run_all_checks 32/32, health report_store postgresql.
 2. Tải Excel thật .xlsx theo bộ lọc:
    GET /reports/export.xlsx?status=sent
    Viewer tải project mình; stakeholder chỉ bản sent; trái project
@@ -257,8 +274,8 @@ GIỚI HẠN HẠ TẦNG THẬT, chưa cài:
   đã cài là cảnh báo trong app trên danh sách. Có kênh thật mới nối
   được, không bịa địa chỉ nhận.
 - PDF phía server, OAuth/SSO, gửi báo cáo thật: chưa cài như đã ghi.
-SỐ THẬT MÁY THƯ 30/12/2026: pytest 46 passed, run_all_checks
-31/31, health report_store postgresql. Kết quả kiểm chứng ngày 30/12/2026:
+SỐ THẬT MÁY THƯ 31/12/2026: pytest 48 passed, run_all_checks
+32/32, health report_store postgresql. Kết quả kiểm chứng ngày 31/12/2026:
 SEC 10/10, workflow 10/10, gated 7/7, lỗi gài 3/3.
 
 ====================================================================

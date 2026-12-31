@@ -276,6 +276,16 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             "reject_reason": report["reject_reason"],
             "revision": report["draft"].get("revision", 0),
             "assignee": report["draft"].get("assignee"),
+            "creator": report["draft"].get("created_by"),
+            "sprint_id": (report.get("evidence") or {}).get("sprint_id", 12),
+            "blocker_count": len(((report.get("evidence") or {})
+                                  .get("analysis") or {}).get("blockers", [])),
+            "overdue_count": len(((report.get("evidence") or {})
+                                  .get("analysis") or {}).get("overdue", [])),
+            "missing_count": len((report.get("evidence") or {})
+                                 .get("missing", [])),
+            "freshness_changed": bool(
+                report["draft"].get("freshness_changed")),
             "waiting_hours": waiting_hours, "sla_overdue": sla_overdue,
             "created_at": report["created_at"],
             "updated_at": report.get("updated_at"),
@@ -290,57 +300,152 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             return "sent"
         return status
 
+    def _list_filters(user, *, status, q, assignee, mine, sla_overdue,
+                      project_id, sprint_id, creator, created_from,
+                      created_to, updated_from, updated_to, has_blocker,
+                      has_overdue, missing_evidence, freshness_changed):
+        """Chuẩn hóa bộ lọc danh sách; project ngoài token -> rỗng.
+
+        Khoảng ngày nhận YYYY-MM-DD (UI) hoặc ISO đầy đủ; ngày kết
+        thúc được cộng một ngày để lọc trọn ngày đó. Ngày hỏng -> 422.
+        """
+        def bound(value, end=False):
+            if not value:
+                return None
+            try:
+                parsed = date.fromisoformat(value)
+            except ValueError:
+                try:
+                    datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Ngày lọc không hợp lệ: {value}")
+                return value
+            return (parsed + timedelta(days=1) if end else parsed).isoformat()
+        cutoff = ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+                  if sla_overdue else None)
+        return {
+            "status": visible_query(user, status),
+            "q": q.strip() if q else None,
+            "assignee": user.user if mine else assignee,
+            "sla_overdue_before": cutoff,
+            "project_id": project_id if project_id in user.projects else (
+                "__ngoai_quyen__" if project_id else None),
+            "sprint_id": sprint_id, "creator": creator,
+            "created_from": bound(created_from),
+            "created_to": bound(created_to, end=True),
+            "updated_from": bound(updated_from),
+            "updated_to": bound(updated_to, end=True),
+            "has_blocker": has_blocker, "has_overdue": has_overdue,
+            "missing_evidence": missing_evidence,
+            "freshness_changed": freshness_changed,
+        }
+
+    _STATUS_Q = Query(
+        default=None,
+        pattern="^(draft|awaiting_review|approved|rejected|sent)$")
+    _SORT_Q = Query(
+        default="priority",
+        pattern="^(priority|waiting_longest|newest|oldest|updated_newest)$")
+
     @app.get("/reports")
     def list_reports(
-            status: str | None = Query(
-                default=None,
-                pattern="^(draft|awaiting_review|approved|rejected|sent)$"),
+            status: str | None = _STATUS_Q,
             q: str | None = Query(default=None, max_length=80),
             assignee: str | None = Query(default=None, max_length=64),
             mine: bool = Query(default=False),
             sla_overdue: bool = Query(default=False),
+            project_id: str | None = Query(default=None, max_length=32),
+            sprint_id: int | None = Query(default=None, ge=1, le=9999),
+            creator: str | None = Query(default=None, max_length=64),
+            created_from: str | None = Query(default=None, max_length=40),
+            created_to: str | None = Query(default=None, max_length=40),
+            updated_from: str | None = Query(default=None, max_length=40),
+            updated_to: str | None = Query(default=None, max_length=40),
+            has_blocker: bool = Query(default=False),
+            has_overdue: bool = Query(default=False),
+            missing_evidence: bool = Query(default=False),
+            freshness_changed: bool = Query(default=False),
+            sort: str = _SORT_Q,
             page: int = Query(default=1, ge=1, le=100000),
             page_size: int = Query(default=20, ge=1, le=100),
             authorization: str | None = Header(default=None)):
-        """Danh sách phân trang/lọc/tìm, chỉ project của token.
+        """Danh sách PM: lọc/tìm/sắp xếp/phân trang phía server.
 
-        Mặc định 20 bản/trang, chờ duyệt nổi đầu, trong cùng nhóm mới
-        nhất trước. Viewer xem project mình; stakeholder chỉ sent.
+        Ví dụ hàng chờ của tôi quá hạn SLA, chờ lâu nhất trước:
+        /reports?mine=true&sla_overdue=true&sort=waiting_longest
+        Trả kèm facets đếm theo trạng thái. Viewer xem project mình;
+        stakeholder bị ép chỉ sent ngay ở tầng truy vấn.
         """
         user = principal(authorization)
-        effective_status = visible_query(user, status)
-        if effective_status is None and user.role == "stakeholder" and status:
+        if user.role == "stakeholder" and status not in (None, "sent"):
             return {"reports": [], "total": 0, "page": page,
-                    "page_size": page_size, "total_pages": 0}
-        cutoff = ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-                  if sla_overdue else None)
+                    "page_size": page_size, "total_pages": 0,
+                    "facets": {name: 0 for name in (
+                        "draft", "awaiting_review", "approved",
+                        "rejected", "sent")}}
+        filters = _list_filters(
+            user, status=status, q=q, assignee=assignee, mine=mine,
+            sla_overdue=sla_overdue, project_id=project_id,
+            sprint_id=sprint_id, creator=creator,
+            created_from=created_from, created_to=created_to,
+            updated_from=updated_from, updated_to=updated_to,
+            has_blocker=has_blocker, has_overdue=has_overdue,
+            missing_evidence=missing_evidence,
+            freshness_changed=freshness_changed)
         reports, total = store.query_reports(
-            list(user.projects), status=effective_status,
-            q=q.strip() if q else None,
-            assignee=user.user if mine else assignee,
-            sla_overdue_before=cutoff, page=page, page_size=page_size)
+            list(user.projects), sort=sort, page=page,
+            page_size=page_size, **filters)
+        facets = store.report_facets(list(user.projects), **filters)
+        if user.role == "stakeholder":
+            # Facet cũng chỉ được lộ số bản đã gửi.
+            facets = {name: (count if name == "sent" else 0)
+                      for name, count in facets.items()}
         return {
             "reports": [report_summary(r) for r in reports],
             "total": total, "page": page, "page_size": page_size,
             "total_pages": (total + page_size - 1) // page_size if total else 0,
+            "facets": facets,
         }
 
     @app.get("/reports/export.xlsx")
     def export_reports(
-            status: str | None = Query(
-                default=None,
-                pattern="^(draft|awaiting_review|approved|rejected|sent)$"),
+            status: str | None = _STATUS_Q,
             q: str | None = Query(default=None, max_length=80),
+            assignee: str | None = Query(default=None, max_length=64),
+            mine: bool = Query(default=False),
+            sla_overdue: bool = Query(default=False),
+            project_id: str | None = Query(default=None, max_length=32),
+            sprint_id: int | None = Query(default=None, ge=1, le=9999),
+            creator: str | None = Query(default=None, max_length=64),
+            created_from: str | None = Query(default=None, max_length=40),
+            created_to: str | None = Query(default=None, max_length=40),
+            updated_from: str | None = Query(default=None, max_length=40),
+            updated_to: str | None = Query(default=None, max_length=40),
+            has_blocker: bool = Query(default=False),
+            has_overdue: bool = Query(default=False),
+            missing_evidence: bool = Query(default=False),
+            freshness_changed: bool = Query(default=False),
+            sort: str = _SORT_Q,
             authorization: str | None = Header(default=None)):
-        """Tải Excel .xlsx theo bộ lọc hiện tại, chỉ project của token."""
+        """Excel .xlsx theo đúng bộ lọc hiện tại, tối đa 5000 dòng."""
         user = principal(authorization)
-        effective_status = visible_query(user, status)
-        if effective_status is None and user.role == "stakeholder" and status:
+        if user.role == "stakeholder" and status not in (None, "sent"):
             reports = []
         else:
+            filters = _list_filters(
+                user, status=status, q=q, assignee=assignee, mine=mine,
+                sla_overdue=sla_overdue, project_id=project_id,
+                sprint_id=sprint_id, creator=creator,
+                created_from=created_from, created_to=created_to,
+                updated_from=updated_from, updated_to=updated_to,
+                has_blocker=has_blocker, has_overdue=has_overdue,
+                missing_evidence=missing_evidence,
+                freshness_changed=freshness_changed)
             reports, _total = store.query_reports(
-                list(user.projects), status=effective_status,
-                q=q.strip() if q else None, page=1, page_size=5000)
+                list(user.projects), sort=sort, page=1, page_size=5000,
+                **filters)
         content = reports_to_xlsx([report_summary(r) for r in reports])
         return Response(
             content=content,

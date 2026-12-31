@@ -844,3 +844,71 @@ def test_schedule_config_and_run_due_creates_once(tmp_path, manifest):
     got = client.get("/schedules/ALPHA", headers=PM).json()
     assert got["worker_enabled"] is False
     assert "SCHEDULE_WORKER=1" in got["note"]
+
+
+def test_pm_filters_facets_sort_and_keyword_search(tmp_path, manifest):
+    """PM tìm trong kho lớn: lọc kết hợp + facet + sắp xếp chờ lâu."""
+    from datetime import datetime, timedelta, timezone
+
+    client = make_client(tmp_path, manifest)
+    first = create_alpha(client)["id"]
+    second = create_alpha(client)["id"]
+    third = client.post(
+        "/reports", headers=PM,
+        json={"project_id": "ALPHA", "sprint_id": 13,
+              "today": "2026-11-20"}).json()["id"]
+    for rid in (first, second):
+        client.post(f"/reports/{rid}/submit", headers=PM)
+        client.post(f"/reports/{rid}/assign", headers=PM,
+                    json={"assignee": "pm-alpha"})
+    store = client.app.state.store
+    now = datetime.now(timezone.utc)
+    with store._conn() as conn:
+        conn.execute("UPDATE reports SET updated_at=? WHERE id=?",
+                     ((now - timedelta(hours=50)).isoformat(), first))
+        conn.execute("UPDATE reports SET updated_at=? WHERE id=?",
+                     ((now - timedelta(hours=30)).isoformat(), second))
+    # Hàng chờ của tôi + quá hạn SLA + chờ lâu nhất trước.
+    queue = client.get(
+        "/reports?mine=true&sla_overdue=true&sort=waiting_longest",
+        headers=PM).json()
+    assert [r["id"] for r in queue["reports"]] == [first, second]
+    assert queue["facets"]["awaiting_review"] == 2
+    assert queue["facets"]["draft"] == 0
+    # Sprint + người tạo + có blocker + tìm issue key trong bằng chứng.
+    by_sprint = client.get(
+        "/reports?sprint_id=13&creator=pm-alpha&has_blocker=true",
+        headers=PM).json()
+    assert [r["id"] for r in by_sprint["reports"]] == [third]
+    assert by_sprint["reports"][0]["blocker_count"] >= 1
+    assert by_sprint["reports"][0]["creator"] == "pm-alpha"
+    by_issue = client.get("/reports?q=ALPHA-103", headers=PM).json()
+    assert by_issue["total"] == 3
+    # Khoảng ngày tạo + project ngoài quyền không lộ.
+    today = now.date().isoformat()
+    by_date = client.get(
+        f"/reports?created_from={today}&created_to={today}",
+        headers=PM).json()
+    assert by_date["total"] == 3
+    assert client.get("/reports?project_id=BETA",
+                      headers=PM).json()["total"] == 0
+    assert client.get("/reports?created_from=khong-phai-ngay",
+                      headers=PM).status_code == 422
+    assert client.get("/reports?sort=lung-tung",
+                      headers=PM).status_code == 422
+    # Stakeholder facet không lộ bản chưa gửi.
+    stake = client.get("/reports", headers=STAKEHOLDER).json()
+    assert stake["total"] == 0 and stake["facets"]["awaiting_review"] == 0
+
+
+def test_freshness_changed_filter(tmp_path, manifest):
+    client = make_client(tmp_path, manifest)
+    rid = create_alpha(client)["id"]
+    store = client.app.state.store
+    report = store.get(rid)
+    report["draft"]["freshness_changed"] = True
+    store.save(report)
+    listed = client.get("/reports?freshness_changed=true",
+                        headers=PM).json()
+    assert [r["id"] for r in listed["reports"]] == [rid]
+    assert listed["reports"][0]["freshness_changed"] is True

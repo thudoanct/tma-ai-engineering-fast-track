@@ -62,9 +62,17 @@
   </section>
 
   <section class="card">
-    <h2>Danh sách báo cáo của project bạn</h2>
+    <h2>Danh sách báo cáo — tìm nhanh trong kho lớn</h2>
+    <div class="row" id="presetRow">
+      <button class="primary" data-preset="mine">Hàng chờ của tôi</button>
+      <button class="ghost" data-preset="sla">Quá hạn duyệt 24 giờ</button>
+      <button class="ghost" data-preset="blocker">Có blocker</button>
+      <button class="ghost" data-preset="freshness">Dữ kiện đã lệch</button>
+      <button class="ghost" data-preset="all">Tất cả</button>
+    </div>
+    <p class="meta" id="facetInfo"></p>
     <div class="row">
-      <div><label>Lọc trạng thái</label>
+      <div><label>Trạng thái</label>
         <select id="filterStatus">
           <option value="">Tất cả (chờ duyệt nổi đầu)</option>
           <option value="awaiting_review">Chờ PM duyệt</option>
@@ -73,16 +81,38 @@
           <option value="approved">Đã duyệt</option>
           <option value="sent">Đã gửi</option>
         </select></div>
-      <div><label>Tìm theo mã báo cáo</label>
-        <input id="filterQ" placeholder="rpt-..." style="width:180px"></div>
-      <button class="ghost" id="btnList">Tải danh sách</button>
-      <button class="gold" id="btnExport">Tải Excel (.xlsx)</button>
+      <div><label>Project (theo token)</label>
+        <select id="filterProject"><option value="">Mọi project của tôi</option></select></div>
+      <div><label>Sprint</label><input id="filterSprint" type="number" min="1" placeholder="12" style="width:80px"></div>
+      <div><label>Tìm mã / issue / từ khóa</label>
+        <input id="filterQ" placeholder="rpt-... hoặc ALPHA-103" style="width:200px"></div>
+      <div><label>Người tạo</label><input id="filterCreator" placeholder="pm-alpha" style="width:130px"></div>
+      <div><label>Người được gán duyệt</label><input id="filterAssignee" placeholder="pm-alpha" style="width:130px"></div>
+      <div><label>Tạo từ ngày</label><input id="filterFrom" type="date"></div>
+      <div><label>Đến ngày</label><input id="filterTo" type="date"></div>
+      <div><label>Sắp xếp</label>
+        <select id="filterSort">
+          <option value="priority">Ưu tiên hàng chờ</option>
+          <option value="waiting_longest">Chờ duyệt lâu nhất</option>
+          <option value="newest">Mới nhất</option>
+          <option value="oldest">Cũ nhất</option>
+          <option value="updated_newest">Cập nhật gần nhất</option>
+        </select></div>
+    </div>
+    <div class="row" style="margin-top:10px">
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterMine"> Hàng chờ của tôi</label>
-      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterSla"> Chờ duyệt quá 24 giờ</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterSla"> Quá hạn duyệt 24 giờ</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterBlocker"> Có blocker</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterOverdue"> Có issue quá hạn</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterMissing"> Thiếu bằng chứng</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="filterFreshness"> Dữ kiện đã lệch</label>
+      <button class="ghost" id="btnList">Áp dụng lọc</button>
+      <button class="ghost" id="btnClearFilters">Xóa lọc</button>
+      <button class="gold" id="btnExport">Tải Excel (.xlsx)</button>
       <button class="primary" id="btnBulkApprove">Duyệt các bản đã chọn</button>
     </div>
-    <p class="meta" id="listMeta">Chỉ thấy báo cáo thuộc project của token; 20 bản/trang, bấm một dòng để mở. Viewer tải được danh sách project mình; stakeholder chỉ thấy bản đã gửi.</p>
-    <table style="margin-top:12px"><thead><tr><th>Chọn</th><th>Mã</th><th>Project</th><th>Trạng thái</th><th>Người duyệt</th><th>Cảnh báo</th><th>Lần sửa</th><th>Tạo lúc</th></tr></thead>
+    <p class="meta" id="listMeta">Lọc và phân trang chạy phía server: kho trăm ngàn bản vẫn chỉ tải 20 bản/trang. Chỉ thấy project của token; stakeholder chỉ thấy bản đã gửi.</p>
+    <table style="margin-top:12px"><thead><tr><th>Chọn</th><th>Mã</th><th>Project</th><th>Sprint</th><th>Trạng thái</th><th>Người tạo</th><th>Người duyệt</th><th>Cảnh báo</th><th>Lần sửa</th><th>Tạo lúc</th></tr></thead>
     <tbody id="listBody"></tbody></table>
     <div class="row" style="margin-top:12px">
       <button class="ghost" id="btnPrev">Trang trước</button>
@@ -206,6 +236,8 @@ async function checkMe(){
       viewer:"Viewer — chỉ xem danh sách/chi tiết/audit project mình và tải Excel",
       stakeholder:"Stakeholder — chỉ xem và tải danh sách báo cáo đã gửi"}[data.role] || data.role;
     $("meInfo").textContent = `Đã đăng nhập: ${data.user} · ${roleText} · project ${data.projects.join(", ")}`;
+    $("filterProject").innerHTML = '<option value="">Mọi project của tôi</option>' +
+      data.projects.map(pr => `<option>${esc(pr)}</option>`).join("");
     $("createRow").classList.toggle("hidden", data.role !== "pm");
     $("scheduleCard").classList.toggle("hidden", data.role !== "pm");
     $("btnBulkApprove").classList.toggle("hidden", data.role !== "pm");
@@ -233,39 +265,83 @@ $("btnCreate").onclick = async () => {
   else showMsg($("msgCreate"), `Bị chặn (${status}): ${data.detail||""}`, false);
 };
 function listQuery(page){
-  const params = new URLSearchParams({page: String(page), page_size: "20"});
-  if ($("filterStatus").value) params.set("status", $("filterStatus").value);
-  if ($("filterQ").value.trim()) params.set("q", $("filterQ").value.trim());
+  const params = new URLSearchParams({page: String(page), page_size: "20",
+    sort: $("filterSort").value});
+  const set = (key, value) => { if (value) params.set(key, value); };
+  set("status", $("filterStatus").value);
+  set("project_id", $("filterProject").value);
+  set("sprint_id", $("filterSprint").value);
+  set("q", $("filterQ").value.trim());
+  set("creator", $("filterCreator").value.trim());
+  set("assignee", $("filterAssignee").value.trim());
+  set("created_from", $("filterFrom").value);
+  set("created_to", $("filterTo").value);
   if ($("filterMine").checked) params.set("mine", "true");
   if ($("filterSla").checked) params.set("sla_overdue", "true");
+  if ($("filterBlocker").checked) params.set("has_blocker", "true");
+  if ($("filterOverdue").checked) params.set("has_overdue", "true");
+  if ($("filterMissing").checked) params.set("missing_evidence", "true");
+  if ($("filterFreshness").checked) params.set("freshness_changed", "true");
   return params;
+}
+function clearFilters(){
+  for (const id of ["filterStatus","filterProject","filterSprint","filterQ",
+      "filterCreator","filterAssignee","filterFrom","filterTo"])
+    $(id).value = "";
+  for (const id of ["filterMine","filterSla","filterBlocker","filterOverdue",
+      "filterMissing","filterFreshness"]) $(id).checked = false;
+  $("filterSort").value = "priority";
 }
 async function loadList(){
   const {status, data} = await call("GET", "/reports?" + listQuery(listPage));
-  if (status !== 200){ $("listBody").innerHTML = `<tr><td colspan="8">Không tải được (${status}): ${esc(data.detail||"")}</td></tr>`; return; }
+  if (status !== 200){ $("listBody").innerHTML = `<tr><td colspan="10">Không tải được (${status}): ${esc(data.detail||"")}</td></tr>`; return; }
   listTotalPages = data.total_pages || 0;
   $("pageInfo").textContent = `Trang ${data.page}/${Math.max(listTotalPages,1)} · tổng ${data.total} báo cáo khớp bộ lọc`;
+  const f = data.facets || {};
+  $("facetInfo").textContent = "Đếm theo trạng thái (giữ các lọc khác): " +
+    Object.entries(BADGE).map(([k,v]) => `${v[0]}: ${f[k] ?? 0}`).join(" · ");
   $("btnPrev").disabled = listPage <= 1;
   $("btnNext").disabled = listPage >= listTotalPages;
-  $("listBody").innerHTML = (data.reports||[]).map(r =>
-    `<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><input type="checkbox" class="bulkPick" value="${esc(r.id)}" ${r.status==="awaiting_review" && currentRole==="pm" ? "" : "disabled"}></td><td>${esc(r.id)}</td><td>${esc(r.project_id)}</td><td>${esc((BADGE[r.status]||[r.status])[0])}</td><td>${esc(r.assignee||"chưa gán")}</td><td>${r.sla_overdue ? `<b style="color:var(--bad)">Chờ ${esc(r.waiting_hours)} giờ</b>` : ""}</td><td>${esc(r.revision||0)}</td><td>${esc(r.created_at)}</td></tr>`).join("")
-    || `<tr><td colspan="8">Không có báo cáo nào khớp bộ lọc.</td></tr>`;
+  $("listBody").innerHTML = (data.reports||[]).map(r => {
+    const warn = [r.sla_overdue ? `Chờ ${r.waiting_hours} giờ` : "",
+      r.blocker_count ? `${r.blocker_count} blocker` : "",
+      r.freshness_changed ? "dữ kiện đã lệch" : ""].filter(Boolean).join(" · ");
+    return `<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><input type="checkbox" class="bulkPick" value="${esc(r.id)}" ${r.status==="awaiting_review" && currentRole==="pm" ? "" : "disabled"}></td><td>${esc(r.id)}</td><td>${esc(r.project_id)}</td><td>${esc(r.sprint_id ?? "")}</td><td>${esc((BADGE[r.status]||[r.status])[0])}</td><td>${esc(r.creator||"")}</td><td>${esc(r.assignee||"chưa gán")}</td><td>${warn ? `<b style="color:var(--bad)">${esc(warn)}</b>` : ""}</td><td>${esc(r.revision||0)}</td><td>${esc(r.created_at)}</td></tr>`;}).join("")
+    || `<tr><td colspan="10">Không có báo cáo nào khớp bộ lọc.</td></tr>`;
   document.querySelectorAll("#listBody tr[data-id]").forEach(tr =>
     tr.onclick = async (event) => { if (event.target.classList.contains("bulkPick")) return;
       const {status, data} = await call("GET", `/reports/${tr.dataset.id}`);
       if (status === 200) render(data); else showMsg($("msgCreate"), `Không mở được (${status}): ${data.detail||""}`, false); });
 }
+document.querySelectorAll("#presetRow button").forEach(btn =>
+  btn.onclick = () => {
+    clearFilters();
+    if (btn.dataset.preset === "mine") {
+      $("filterMine").checked = true;
+      $("filterStatus").value = "awaiting_review";
+      $("filterSort").value = "waiting_longest";
+    } else if (btn.dataset.preset === "sla") {
+      $("filterSla").checked = true;
+      $("filterSort").value = "waiting_longest";
+    } else if (btn.dataset.preset === "blocker") {
+      $("filterBlocker").checked = true;
+    } else if (btn.dataset.preset === "freshness") {
+      $("filterFreshness").checked = true;
+    }
+    listPage = 1; loadList();
+  });
 $("btnList").onclick = () => { listPage = 1; loadList(); };
-$("filterMine").onchange = () => { listPage = 1; loadList(); };
-$("filterSla").onchange = () => { listPage = 1; loadList(); };
-$("filterStatus").onchange = () => { listPage = 1; loadList(); };
+for (const id of ["filterMine","filterSla","filterBlocker","filterOverdue",
+    "filterMissing","filterFreshness","filterStatus","filterProject",
+    "filterSort"])
+  $(id).onchange = () => { listPage = 1; loadList(); };
+$("btnClearFilters").onclick = () => { clearFilters(); listPage = 1; loadList(); };
 $("filterQ").onkeydown = e => { if (e.key === "Enter") { listPage = 1; loadList(); } };
 $("btnPrev").onclick = () => { if (listPage > 1) { listPage--; loadList(); } };
 $("btnNext").onclick = () => { if (listPage < listTotalPages) { listPage++; loadList(); } };
 $("btnExport").onclick = async () => {
-  const params = new URLSearchParams();
-  if ($("filterStatus").value) params.set("status", $("filterStatus").value);
-  if ($("filterQ").value.trim()) params.set("q", $("filterQ").value.trim());
+  const params = listQuery(1);
+  params.delete("page"); params.delete("page_size");
   const r = await fetch("/reports/export.xlsx?" + params, {
     headers: {"Authorization": "Bearer " + $("token").value.trim()}});
   if (!r.ok){ showMsg($("msgCreate"), `Không tải Excel được (${r.status})`, false); return; }

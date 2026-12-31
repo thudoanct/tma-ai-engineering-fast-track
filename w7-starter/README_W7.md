@@ -278,10 +278,10 @@ python scripts/evaluate_workflow.py
 - `run_workflow_eval.py` + `evaluate_workflow.py`: 10 workflow case
   Tuần 6 giữ nguyên, mốc ≥9/10, send gated 100%, lỗi gài 3/3.
 - Qua API thật (mock Jira 8001 + API 8000 đang chạy):
-  `python scripts/run_all_checks.py` in PASS/FAIL 31 ca.
+  `python scripts/run_all_checks.py` in PASS/FAIL 32 ca.
 
-Số thật máy Thư 30/12/2026: pytest 46 passed, run_all_checks
-31/31, health `report_store: postgresql`. Kết quả kiểm chứng ngày 30/12/2026:
+Số thật máy Thư 31/12/2026: pytest 48 passed, run_all_checks
+32/32, health `report_store: postgresql`. Kết quả kiểm chứng ngày 31/12/2026:
 ruff sạch; security eval 10/10 PASS; workflow eval 10/10, send
 gated 7/7, lỗi gài 3/3. GitHub Actions w7-ci #5 commit ddd9315
 xanh trong 2m12 (lint-test-eval, build-image, Deploy Railway staging).
@@ -342,10 +342,27 @@ BỔ SUNG 30/12/2026 — PM DÙNG THẬT: DANH SÁCH LỚN, EXCEL, BẢN CHỤP,
 BÌNH LUẬN, HÀNG CHỜ, DUYỆT LOẠT, SO KỲ, IN/PDF, LỊCH TỰ TẠO
 ====================================================================
 ĐÃ CÀI, demo live được:
-1. Danh sách quy mô lớn: GET /reports?status=awaiting_review&q=rpt-&page=1&page_size=20
-   Phân trang mặc định 20/trang, lọc trạng thái, tìm theo mã, tổng
-   số/trang; không lọc thì chờ duyệt nổi đầu, cùng nhóm mới nhất
-   trước. status/page/page_size sai khuôn bị 422.
+1. Danh sách quy mô lớn — PM tìm trong trăm ngàn bản bằng bộ lọc
+   phía server, giao diện chỉ tải 20 bản/trang:
+   Nút nhanh trên UI: Hàng chờ của tôi / Quá hạn duyệt 24 giờ /
+   Có blocker / Dữ kiện đã lệch / Tất cả.
+   Lọc kết hợp: trạng thái, project theo token, sprint, người tạo,
+   người được gán duyệt, khoảng ngày tạo, có blocker, có issue quá
+   hạn, thiếu bằng chứng, dữ kiện đã lệch (freshness), chờ duyệt
+   quá 24 giờ (SLA), hàng chờ của tôi. Tìm q quét mã báo cáo, nội
+   dung nháp và bằng chứng nên gõ ALPHA-103 hay REQ-04 cũng ra.
+   Sắp xếp: ưu tiên hàng chờ / chờ duyệt lâu nhất / mới nhất /
+   cũ nhất / cập nhật gần nhất. Trả kèm facets đếm theo trạng thái
+   với các lọc khác giữ nguyên; stakeholder facet chỉ lộ số sent.
+   Ví dụ nguyên văn:
+   GET /reports?mine=true&sla_overdue=true&sort=waiting_longest&page=1&page_size=20
+   GET /reports?sprint_id=12&has_blocker=true&q=ALPHA-103
+   GET /reports?created_from=2026-12-01&created_to=2026-12-31&status=sent
+   Index PostgreSQL: (project_id, status, created_at DESC),
+   (project_id, updated_at), assignee, creator, sprint. Ngày/sort/
+   status sai khuôn bị 422; project ngoài token trả rỗng, không lộ.
+   Bản lọc mới đã chạy thật trên máy Thư 31/12/2026: pytest
+   48 passed, run_all_checks 32/32, health report_store postgresql.
 2. Tải Excel thật .xlsx theo bộ lọc:
    GET /reports/export.xlsx?status=sent
    Viewer tải project mình; stakeholder chỉ bản sent; trái project
@@ -392,8 +409,8 @@ GIỚI HẠN HẠ TẦNG THẬT, chưa cài:
   đã cài là cảnh báo trong app trên danh sách. Có kênh thật mới nối
   được, không bịa địa chỉ nhận.
 - PDF phía server, OAuth/SSO, gửi báo cáo thật: chưa cài như đã ghi.
-SỐ THẬT MÁY THƯ 30/12/2026: pytest 46 passed, run_all_checks
-31/31, health report_store postgresql. Kết quả kiểm chứng ngày 30/12/2026:
+SỐ THẬT MÁY THƯ 31/12/2026: pytest 48 passed, run_all_checks
+32/32, health report_store postgresql. Kết quả kiểm chứng ngày 31/12/2026:
 SEC 10/10, workflow 10/10, gated 7/7, lỗi gài 3/3.
 
 ====================================================================
