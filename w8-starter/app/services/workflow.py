@@ -43,7 +43,7 @@ from app.services.crypto_audit import (
 from app.services.docs_evidence import gather_docs_with_status
 from app.services.jira_client import JiraAccessDenied, JiraNotFound, JiraUnavailable
 from app.services.security import redact, sanitize_untrusted_text, verify_report_facts
-from app.services.trace import request_id_var
+from app.services.trace import client_ip_var, request_id_var, request_started_var, user_agent_var
 
 
 class ConflictError(Exception):
@@ -195,6 +195,45 @@ class ReportStore:
                     if col not in audit_cols:
                         c.execute(
                             f"ALTER TABLE audit_log ADD COLUMN {col} TEXT")
+                audit_cols = {row[1] for row in c.execute(
+                    "PRAGMA table_info(audit_log)")}
+                if "metadata" not in audit_cols:
+                    c.execute(
+                        "ALTER TABLE audit_log ADD COLUMN metadata TEXT")
+                c.execute(
+                    """CREATE TABLE IF NOT EXISTS system_events(
+                        id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT,
+                        level TEXT, event TEXT, component TEXT,
+                        message TEXT, actor TEXT, project_id TEXT,
+                        request_id TEXT, status_code INTEGER,
+                        duration_ms REAL, metadata TEXT)""")
+                c.execute(
+                    """CREATE TABLE IF NOT EXISTS ai_usage_events(
+                        id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT,
+                        feature TEXT, model TEXT, actor TEXT,
+                        project_id TEXT, request_id TEXT, status TEXT,
+                        error_type TEXT, prompt_tokens INTEGER,
+                        completion_tokens INTEGER, total_tokens INTEGER,
+                        estimated_cost_usd REAL, latency_ms REAL,
+                        citation_count INTEGER, answer_found INTEGER,
+                        metadata TEXT)""")
+                for stmt in (
+                    "CREATE INDEX IF NOT EXISTS idx_audit_request "
+                    "ON audit_log(request_id)",
+                    "CREATE INDEX IF NOT EXISTS idx_system_events_at "
+                    "ON system_events(at DESC, id DESC)",
+                    "CREATE INDEX IF NOT EXISTS idx_system_events_request "
+                    "ON system_events(request_id)",
+                    "CREATE INDEX IF NOT EXISTS idx_system_events_level "
+                    "ON system_events(level, at DESC)",
+                    "CREATE INDEX IF NOT EXISTS idx_ai_usage_at "
+                    "ON ai_usage_events(at DESC, id DESC)",
+                    "CREATE INDEX IF NOT EXISTS idx_ai_usage_feature "
+                    "ON ai_usage_events(feature, at DESC)",
+                    "CREATE INDEX IF NOT EXISTS idx_ai_usage_project "
+                    "ON ai_usage_events(project_id, at DESC)",
+                ):
+                    c.execute(stmt)
                 for stmt in (
                     "CREATE TRIGGER IF NOT EXISTS audit_log_no_update "
                     "BEFORE UPDATE ON audit_log BEGIN "
@@ -336,6 +375,52 @@ class ReportStore:
                             cur.execute(
                                 "ALTER TABLE audit_log ADD COLUMN "
                                 f"IF NOT EXISTS {col} TEXT")
+                        cur.execute(
+                            "ALTER TABLE audit_log ADD COLUMN "
+                            "IF NOT EXISTS metadata TEXT")
+                        cur.execute(
+                            """CREATE TABLE IF NOT EXISTS system_events(
+                                id BIGSERIAL PRIMARY KEY, at TEXT,
+                                level TEXT, event TEXT, component TEXT,
+                                message TEXT, actor TEXT, project_id TEXT,
+                                request_id TEXT, status_code INTEGER,
+                                duration_ms DOUBLE PRECISION,
+                                metadata TEXT)""")
+                        cur.execute(
+                            """CREATE TABLE IF NOT EXISTS ai_usage_events(
+                                id BIGSERIAL PRIMARY KEY, at TEXT,
+                                feature TEXT, model TEXT, actor TEXT,
+                                project_id TEXT, request_id TEXT,
+                                status TEXT, error_type TEXT,
+                                prompt_tokens BIGINT,
+                                completion_tokens BIGINT,
+                                total_tokens BIGINT,
+                                estimated_cost_usd DOUBLE PRECISION,
+                                latency_ms DOUBLE PRECISION,
+                                citation_count INTEGER,
+                                answer_found INTEGER, metadata TEXT)""")
+                        for stmt in (
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_audit_request ON audit_log(request_id)",
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_system_events_at ON system_events"
+                            "(at DESC, id DESC)",
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_system_events_request ON system_events"
+                            "(request_id)",
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_system_events_level ON system_events"
+                            "(level, at DESC)",
+                            "CREATE INDEX IF NOT EXISTS idx_ai_usage_at "
+                            "ON ai_usage_events(at DESC, id DESC)",
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_ai_usage_feature ON ai_usage_events"
+                            "(feature, at DESC)",
+                            "CREATE INDEX IF NOT EXISTS "
+                            "idx_ai_usage_project ON ai_usage_events"
+                            "(project_id, at DESC)",
+                        ):
+                            cur.execute(stmt)
                         cur.execute(
                             """CREATE OR REPLACE FUNCTION
                             audit_log_append_only() RETURNS trigger AS $$
@@ -879,7 +964,10 @@ class ReportStore:
               detail: str = "", *, project_id: str | None = None,
               result: str | None = None, request_id: str | None = None,
               target_type: str | None = None,
-              target_id: str | None = None) -> None:
+              target_id: str | None = None,
+              metadata: dict | None = None, before=None, after=None,
+              reason: str | None = None,
+              duration_ms: float | None = None) -> None:
         """Ghi nhật ký nghiệp vụ toàn hệ thống (Patch 07).
 
         report_id có thể None cho sự kiện không gắn báo cáo (đăng
@@ -905,11 +993,26 @@ class ReportStore:
         if target_type is None and report_id:
             target_type, target_id = "report", report_id
         at = _now()
+        meta = dict(metadata or {})
+        meta.setdefault("client_ip", client_ip_var.get())
+        meta.setdefault("user_agent", user_agent_var.get())
+        if duration_ms is None and request_started_var.get() is not None:
+            duration_ms = round(
+                (time.monotonic() - request_started_var.get()) * 1000, 1)
+        meta.setdefault("duration_ms", duration_ms)
+        if reason is None and result in ("blocked", "failed"):
+            reason = detail
+        meta.setdefault("reason", redact(reason) if reason else None)
+        meta.setdefault("before", redact(before))
+        meta.setdefault("after", redact(after))
+        meta = {k: v for k, v in redact(meta).items() if v is not None}
         entry = {"report_id": report_id, "action": action,
                  "actor": actor, "detail": redact(detail), "at": at,
                  "project_id": project_id, "result": result,
                  "request_id": request_id, "target_type": target_type,
-                 "target_id": target_id}
+                 "target_id": target_id,
+                 "metadata": json.dumps(meta, ensure_ascii=False,
+                                        sort_keys=True)}
         # Patch 12: chuỗi băm — mỗi dòng gắn băm dòng trước; sửa/xóa/
         # đổi thứ tự bị phát hiện khi kiểm chứng. Trigger chặn sửa/xóa
         # ở tầng kho; khóa tư vấn (Postgres) tránh hai dòng cùng prev.
@@ -926,8 +1029,9 @@ class ReportStore:
                     cur.execute(
                         "INSERT INTO audit_log(report_id, action, actor, "
                         "detail, at, project_id, result, request_id, "
-                        "target_type, target_id, prev_hash, entry_hash) "
-                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        "target_type, target_id, metadata, prev_hash, "
+                        "entry_hash) VALUES "
+                        "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                         (*entry.values(), prev_hash, entry_hash))
                 conn.commit()
             return
@@ -941,13 +1045,14 @@ class ReportStore:
             c.execute(
                 "INSERT INTO audit_log(report_id, action, actor, detail, "
                 "at, project_id, result, request_id, target_type, "
-                "target_id, prev_hash, entry_hash) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "target_id, metadata, prev_hash, entry_hash) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (*entry.values(), prev_hash, entry_hash))
 
     def audit_entries(self, report_id: str) -> list[dict]:
         cols = ("id, report_id, action, actor, detail, at, project_id, "
-                "result, request_id, target_type, target_id, prev_hash, "
+                "result, request_id, target_type, target_id, metadata, "
+                "prev_hash, "
                 "entry_hash")
         if self.backend == "postgresql":
             with self._pg_conn() as conn:
@@ -957,12 +1062,12 @@ class ReportStore:
                         "WHERE report_id=%s ORDER BY id", (report_id,))
                     rows = cur.fetchall()
                     names = [d[0] for d in cur.description]
-            return [dict(zip(names, r)) for r in rows]
+            return [self._audit_row(dict(zip(names, r))) for r in rows]
         with self._conn() as c:
             rows = c.execute(
                 f"SELECT {cols} FROM audit_log WHERE report_id=? "
                 "ORDER BY id", (report_id,)).fetchall()
-        return [dict(r) for r in rows]
+        return [self._audit_row(dict(r)) for r in rows]
 
     def query_audit(self, *, actor=None, action=None, project_id=None,
                     result=None, q=None, created_from=None,
@@ -987,8 +1092,9 @@ class ReportStore:
                 f"(COALESCE(report_id,'') {like} {ph} ESCAPE '\\' OR "
                 f"COALESCE(detail,'') {like} {ph} ESCAPE '\\' OR "
                 f"COALESCE(request_id,'') {like} {ph} ESCAPE '\\' OR "
-                f"COALESCE(target_id,'') {like} {ph} ESCAPE '\\')")
-            params.extend([f"%{escaped}%"] * 4)
+                f"COALESCE(target_id,'') {like} {ph} ESCAPE '\\' OR "
+                f"COALESCE(metadata,'') {like} {ph} ESCAPE '\\')")
+            params.extend([f"%{escaped}%"] * 5)
         if visible_projects is not None:
             # PM chỉ thấy nhật ký project mình + hành động của mình.
             if visible_projects:
@@ -1001,7 +1107,8 @@ class ReportStore:
                 params.append(visible_actor)
         clause = " AND ".join(where)
         cols = ("id, report_id, action, actor, detail, at, project_id, "
-                "result, request_id, target_type, target_id, prev_hash, "
+                "result, request_id, target_type, target_id, metadata, "
+                "prev_hash, "
                 "entry_hash")
         offset = (page - 1) * page_size
         if pg:
@@ -1017,7 +1124,7 @@ class ReportStore:
                         (*params, page_size, offset))
                     rows = cur.fetchall()
                     names = [d[0] for d in cur.description]
-            return [dict(zip(names, r)) for r in rows], total
+            return [self._audit_row(dict(zip(names, r))) for r in rows], total
         with self._conn() as c:
             total = int(c.execute(
                 f"SELECT COUNT(*) FROM audit_log WHERE {clause}",
@@ -1026,12 +1133,13 @@ class ReportStore:
                 f"SELECT {cols} FROM audit_log WHERE {clause} "
                 "ORDER BY at DESC, id DESC LIMIT ? OFFSET ?",
                 (*params, page_size, offset)).fetchall()
-        return [dict(r) for r in rows], total
+        return [self._audit_row(dict(r)) for r in rows], total
 
     def verify_audit_chain(self, limit: int = 10000) -> dict:
         """Patch 12: kiểm chuỗi băm nhật ký (dòng cũ chưa có băm bỏ qua)."""
         cols = ("id, report_id, action, actor, detail, at, project_id, "
-                "result, request_id, target_type, target_id, prev_hash, "
+                "result, request_id, target_type, target_id, metadata, "
+                "prev_hash, "
                 "entry_hash")
         if self.backend == "postgresql":
             with self._pg_conn() as conn:
@@ -1055,6 +1163,192 @@ class ReportStore:
         result["note"] = ("Chuỗi băm phát hiện sửa/xóa/đổi thứ tự; "
                           "trigger kho chặn sửa/xóa trực tiếp.")
         return result
+
+
+    @staticmethod
+    def _audit_row(row: dict) -> dict:
+        raw = row.get("metadata")
+        if isinstance(raw, str) and raw:
+            try:
+                row["metadata"] = json.loads(raw)
+            except ValueError:
+                row["metadata"] = {"raw": redact(raw)}
+        elif raw is None:
+            row["metadata"] = {}
+        return row
+
+    def record_system_event(self, event: str, message: str = "", *,
+                            level: str = "info", component: str = "api",
+                            actor: str | None = None,
+                            project_id: str | None = None,
+                            status_code: int | None = None,
+                            duration_ms: float | None = None,
+                            metadata: dict | None = None) -> None:
+        """Nhật ký hệ thống chi tiết, nối audit bằng request_id."""
+        meta = dict(metadata or {})
+        meta.setdefault("client_ip", client_ip_var.get())
+        meta.setdefault("user_agent", user_agent_var.get())
+        values = (_now(), level, event, component, redact(message), actor,
+                  project_id, request_id_var.get(), status_code,
+                  duration_ms,
+                  json.dumps(redact(meta), ensure_ascii=False,
+                             sort_keys=True))
+        cols = ("at, level, event, component, message, actor, project_id, "
+                "request_id, status_code, duration_ms, metadata")
+        if self.backend == "postgresql":
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"INSERT INTO system_events({cols}) VALUES "
+                        "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", values)
+                conn.commit()
+        else:
+            with self._conn() as c:
+                c.execute(
+                    f"INSERT INTO system_events({cols}) VALUES "
+                    "(?,?,?,?,?,?,?,?,?,?,?)", values)
+
+    def query_system_events(self, *, level=None, q=None, limit=50):
+        pg = self.backend == "postgresql"
+        ph = "%s" if pg else "?"
+        where, params = ["1=1"], []
+        if level:
+            where.append(f"level={ph}")
+            params.append(level)
+        if q:
+            like = "ILIKE" if pg else "LIKE"
+            where.append(f"(event {like} {ph} OR message {like} {ph} "
+                         f"OR request_id {like} {ph})")
+            params.extend([f"%{q}%"] * 3)
+        cols = ("id, at, level, event, component, message, actor, "
+                "project_id, request_id, status_code, duration_ms, metadata")
+        sql = (f"SELECT {cols} FROM system_events WHERE "
+               f"{' AND '.join(where)} ORDER BY at DESC, id DESC "
+               f"LIMIT {ph}")
+        if pg:
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql, (*params, limit))
+                    rows = cur.fetchall()
+                    names = [d[0] for d in cur.description]
+            out = [dict(zip(names, r)) for r in rows]
+        else:
+            with self._conn() as c:
+                out = [dict(r) for r in c.execute(sql, (*params, limit))]
+        for row in out:
+            self._audit_row(row)
+        return out
+
+    def record_ai_usage(self, feature: str, *, model=None, actor=None,
+                        project_id=None, status="success", error_type=None,
+                        prompt_tokens=None, completion_tokens=None,
+                        estimated_cost_usd=None, latency_ms=None,
+                        citation_count=None, answer_found=None,
+                        metadata=None) -> None:
+        total = None
+        if prompt_tokens is not None or completion_tokens is not None:
+            total = int(prompt_tokens or 0) + int(completion_tokens or 0)
+        values = (_now(), feature, model, actor, project_id,
+                  request_id_var.get(), status, error_type, prompt_tokens,
+                  completion_tokens, total, estimated_cost_usd, latency_ms,
+                  citation_count,
+                  None if answer_found is None else int(bool(answer_found)),
+                  json.dumps(redact(metadata or {}), ensure_ascii=False,
+                             sort_keys=True))
+        cols = ("at, feature, model, actor, project_id, request_id, status, "
+                "error_type, prompt_tokens, completion_tokens, total_tokens, "
+                "estimated_cost_usd, latency_ms, citation_count, "
+                "answer_found, metadata")
+        if self.backend == "postgresql":
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(f"INSERT INTO ai_usage_events({cols}) "
+                                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,"
+                                "%s,%s,%s,%s,%s)", values)
+                conn.commit()
+        else:
+            with self._conn() as c:
+                c.execute(f"INSERT INTO ai_usage_events({cols}) VALUES "
+                          "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", values)
+
+    def observability_summary(self, since_iso: str) -> dict:
+        """Tổng hợp AI + sự cố bằng SQL aggregate, không tải toàn bảng."""
+        pg = self.backend == "postgresql"
+        ph = "%s" if pg else "?"
+        ai_sql = f"""SELECT COUNT(*),
+            SUM(CASE WHEN status<>'success' THEN 1 ELSE 0 END),
+            COALESCE(SUM(prompt_tokens),0),
+            COALESCE(SUM(completion_tokens),0),
+            COALESCE(SUM(total_tokens),0),
+            COALESCE(SUM(estimated_cost_usd),0),
+            SUM(CASE WHEN answer_found=1 AND COALESCE(citation_count,0)>0
+                     THEN 1 ELSE 0 END),
+            SUM(CASE WHEN answer_found=0 OR COALESCE(citation_count,0)=0
+                     THEN 1 ELSE 0 END),
+            AVG(latency_ms), MAX(latency_ms)
+            FROM ai_usage_events WHERE at>={ph}"""
+        feature_sql = f"""SELECT feature, COUNT(*),
+            SUM(CASE WHEN status<>'success' THEN 1 ELSE 0 END),
+            COALESCE(SUM(total_tokens),0),
+            COALESCE(SUM(estimated_cost_usd),0), AVG(latency_ms)
+            FROM ai_usage_events WHERE at>={ph}
+            GROUP BY feature ORDER BY COUNT(*) DESC"""
+        event_sql = f"""SELECT level, COUNT(*) FROM system_events
+            WHERE at>={ph} GROUP BY level"""
+        latency_sql = (f"SELECT latency_ms FROM ai_usage_events "
+                       f"WHERE at>={ph} AND latency_ms IS NOT NULL "
+                       "ORDER BY latency_ms")
+        if pg:
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(ai_sql, (since_iso,))
+                    ai = cur.fetchone()
+                    cur.execute(feature_sql, (since_iso,))
+                    feats = cur.fetchall()
+                    cur.execute(event_sql, (since_iso,))
+                    events = cur.fetchall()
+                    cur.execute(latency_sql, (since_iso,))
+                    lat = [r[0] for r in cur.fetchall()]
+        else:
+            with self._conn() as c:
+                ai = c.execute(ai_sql, (since_iso,)).fetchone()
+                feats = c.execute(feature_sql, (since_iso,)).fetchall()
+                events = c.execute(event_sql, (since_iso,)).fetchall()
+                lat = [r[0] for r in c.execute(latency_sql, (since_iso,))]
+        ai = tuple(ai or (0,) * 10)
+        calls = int(ai[0] or 0)
+        cited = int(ai[6] or 0)
+        no_cite = int(ai[7] or 0)
+        p95 = None
+        if lat:
+            p95 = round(float(lat[min(len(lat)-1, int(len(lat)*0.95))]), 1)
+        levels = {str(k): int(v) for k, v in events}
+        return {
+            "ai": {"calls": calls, "errors": int(ai[1] or 0),
+                   "error_rate": round((ai[1] or 0)/calls, 4) if calls else 0,
+                   "prompt_tokens": int(ai[2] or 0),
+                   "completion_tokens": int(ai[3] or 0),
+                   "total_tokens": int(ai[4] or 0),
+                   "estimated_cost_usd": round(float(ai[5] or 0), 6),
+                   "citation_answers": cited,
+                   "no_citation_answers": no_cite,
+                   "no_citation_rate": round(no_cite/calls, 4) if calls else 0,
+                   "avg_latency_ms": round(float(ai[8]), 1) if ai[8] is not None else None,
+                   "p95_latency_ms": p95,
+                   "max_latency_ms": round(float(ai[9]), 1) if ai[9] is not None else None,
+                   "by_feature": [
+                       {"feature": f[0], "calls": int(f[1]),
+                        "errors": int(f[2] or 0),
+                        "total_tokens": int(f[3] or 0),
+                        "estimated_cost_usd": round(float(f[4] or 0), 6),
+                        "avg_latency_ms": round(float(f[5]), 1) if f[5] is not None else None}
+                       for f in feats]},
+            "system_events": {"total": sum(levels.values()),
+                              "errors": levels.get("error", 0),
+                              "warnings": levels.get("warning", 0),
+                              "by_level": levels,
+                              "recent": self.query_system_events(limit=20)},
+        }
 
     def audit_counts(self, since_iso: str | None = None) -> dict:
         """Patch 14: đếm nhật ký theo kết quả/hành động cho cảnh báo."""

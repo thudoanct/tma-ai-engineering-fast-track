@@ -93,6 +93,9 @@ tr.selected{background:#f2f6fa}
 .toast{position:fixed;right:20px;bottom:20px;background:var(--navy);color:#fff;padding:12px 14px;border-radius:4px;display:none;z-index:50;max-width:380px;font-size:13px;box-shadow:0 8px 24px rgba(16,47,76,.18)}
 .openReport{background:none;border:0;color:var(--navy);padding:4px 2px;font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;min-height:auto}
 .openReport:hover{background:transparent;color:var(--navy2)}
+.sub{display:block;color:var(--muted);font-size:12px;line-height:1.5;margin-top:2px;word-break:break-word}
+.sub b{color:#40566e;font-weight:600}
+.metric .value-row .kpi{word-break:break-word}
 details{margin-top:12px}summary{cursor:pointer;color:var(--muted);font-size:13px}
 pre{background:#102f4c;color:#dbe7f3;padding:14px;border-radius:4px;overflow:auto;font-size:12px;max-height:340px}
 @media(max-width:1100px){.grid{grid-template-columns:repeat(2,1fr)}.pipeline{grid-template-columns:repeat(4,1fr)}}
@@ -405,7 +408,7 @@ pre{background:#102f4c;color:#dbe7f3;padding:14px;border-radius:4px;overflow:aut
       </section>
 
       <section class="page" data-page="deploy">
-        <div class="page-head"><h1>Triển khai</h1><span class="meta">CI/CD · phiên bản · sao lưu · quay lại bản cũ</span></div>
+        <div class="page-head"><h1>Triển khai và giám sát</h1><span class="meta">CI/CD · giám sát AI · phiên bản · sao lưu · quay lại bản cũ</span></div>
         <div id="deployBody"><div class="state">Đang tải trạng thái triển khai…</div></div>
         <div class="card" id="deployAdminCard">
           <h2>Sao lưu, khôi phục thử và quay lại bản cũ (chỉ quản trị)</h2>
@@ -560,6 +563,87 @@ function auditDetail(a){
   return d;
 }
 function fmtValue(v){ return Array.isArray(v) ? (v.join(", ") || "không có") : String(v ?? "không có"); }
+// Định dạng số đo giám sát: thiếu dữ kiện hiện dấu gạch, không tự bịa số 0.
+function fmtNum(v){
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toLocaleString("vi-VN") : String(v);
+}
+function fmtMs(v){
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  return Number.isFinite(n)
+    ? n.toLocaleString("vi-VN", {maximumFractionDigits: 1}) + " ms" : String(v);
+}
+function fmtRate(v){ // máy chủ trả 0–1 hoặc 0–100 đều đọc được
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  const pct = n <= 1 ? n * 100 : n;
+  return pct.toLocaleString("vi-VN", {maximumFractionDigits: 1}) + "%";
+}
+function fmtCost(v){
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  return Number.isFinite(n)
+    ? n.toLocaleString("vi-VN", {minimumFractionDigits: 4, maximumFractionDigits: 6}) + " USD"
+    : String(v);
+}
+function pick(obj, keys){
+  for (const k of keys) if (obj && obj[k] !== null && obj[k] !== undefined) return obj[k];
+  return null;
+}
+const FEATURE_NAMES = {ask:"Hỏi tài liệu", ask_document:"Hỏi tài liệu",
+  create_report:"Tạo báo cáo", report_create:"Tạo báo cáo", reports:"Báo cáo",
+  report:"Báo cáo", draft:"Soạn nháp báo cáo", report_draft:"Soạn nháp báo cáo",
+  agent:"Trợ lý gọi công cụ", tool:"Gọi công cụ", tools:"Gọi công cụ",
+  jira:"Đọc Jira", rag:"Tìm tài liệu", search:"Tìm tài liệu",
+  login:"Đăng nhập", auth:"Đăng nhập", audit:"Nhật ký", deployment:"Triển khai",
+  monitoring:"Giám sát", users:"Người dùng", export:"Xuất Excel",
+  schedule:"Lịch tự tạo", comment:"Bình luận", review:"Duyệt báo cáo"};
+const featureName = f => FEATURE_NAMES[f] || String(f ?? "—");
+const LEVEL_NAMES = {error:"Lỗi", critical:"Nghiêm trọng", warning:"Cảnh báo",
+  warn:"Cảnh báo", info:"Thông tin", debug:"Gỡ lỗi"};
+// Rút gọn chuỗi thiết bị/trình duyệt; chuỗi gốc giữ ở thuộc tính title khi rê chuột.
+function deviceName(ua){
+  const s = String(ua || "");
+  if (!s) return "";
+  const os = /Windows/.test(s) ? "Windows" : /Android/.test(s) ? "Android"
+    : /iPhone|iPad|iOS/.test(s) ? "iPhone/iPad" : /Mac OS|Macintosh/.test(s) ? "macOS"
+    : /Linux/.test(s) ? "Linux" : "";
+  const browser = /Edg\//.test(s) ? "Edge" : /OPR\/|Opera/.test(s) ? "Opera"
+    : /Firefox\//.test(s) ? "Firefox" : /Chrome\//.test(s) ? "Chrome"
+    : /Safari\//.test(s) ? "Safari" : /curl/i.test(s) ? "curl (gọi API)"
+    : /python/i.test(s) ? "Python (gọi API)" : "";
+  return [browser, os].filter(Boolean).join(" · ") || s.slice(0, 60);
+}
+// Giá trị trước/sau có thể là chữ, danh sách hoặc đối tượng: hiện gọn một dòng.
+function fmtMetaValue(v){
+  if (v === null || v === undefined || v === "") return "—";
+  if (Array.isArray(v)) return v.map(fmtMetaValue).join(", ") || "không có";
+  if (typeof v === "object")
+    return Object.entries(v).map(([k, val]) => `${k}: ${fmtMetaValue(val)}`).join("; ") || "không có";
+  if (typeof v === "boolean") return v ? "có" : "không";
+  return String(v);
+}
+// Dòng phụ của nhật ký: IP · thiết bị · thời gian xử lý · lý do · trước → sau.
+function logMetaHtml(e){
+  const m = (e && e.metadata) || {};
+  const lines = [];
+  const source = [];
+  if (m.client_ip) source.push(`IP ${m.client_ip}`);
+  if (m.user_agent) source.push(deviceName(m.user_agent));
+  if (m.duration_ms !== null && m.duration_ms !== undefined && m.duration_ms !== "")
+    source.push(`xử lý ${fmtMs(m.duration_ms)}`);
+  if (source.length)
+    lines.push(`<span class="sub"${m.user_agent ? ` title="${esc(m.user_agent)}"` : ""}>${esc(source.join(" · "))}</span>`);
+  if (m.reason) lines.push(`<span class="sub"><b>Lý do:</b> ${esc(fmtMetaValue(m.reason))}</span>`);
+  const hasBefore = m.before !== null && m.before !== undefined && m.before !== "";
+  const hasAfter = m.after !== null && m.after !== undefined && m.after !== "";
+  if (hasBefore || hasAfter)
+    lines.push(`<span class="sub"><b>Trước:</b> ${esc(fmtMetaValue(m.before))} → <b>Sau:</b> ${esc(fmtMetaValue(m.after))}</span>`);
+  return lines.join("");
+}
 async function busy(btn, fn){
   if (btn) btn.disabled = true;
   try { return await fn(); }
@@ -648,7 +732,7 @@ function render(r){
   applyRole();
   loadComments();
   $("auditBody").innerHTML = (r.audit||[])
-    .map(a => `<tr><td>${esc(AUDIT_NAMES[a.action] || a.action)}</td><td>${esc(a.actor)}</td><td>${esc(auditDetail(a))}</td><td>${esc(fmtDate(a.at))}</td></tr>`).join("")
+    .map(a => `<tr><td>${esc(AUDIT_NAMES[a.action] || a.action)}</td><td>${esc(a.actor)}</td><td>${esc(auditDetail(a))}${logMetaHtml(a)}</td><td>${esc(fmtDate(a.at))}</td></tr>`).join("")
     || `<tr><td colspan="4">${stateHtml("Chưa có nhật ký cho báo cáo này.")}</td></tr>`;
 }
 function applyRole(){
@@ -1367,7 +1451,7 @@ async function loadLogs(){
     <td>${esc(AUDIT_NAMES[e.action] || e.action)}<br><span class="muted small">${esc(e.action)}</span></td>
     <td>${esc(e.project_id || "—")}</td>
     <td><span class="pill ${e.result === "success" ? "ok" : "rejected"}">${esc(RESULT_NAMES[e.result] || e.result || "")}</span></td>
-    <td>${esc(e.target_id || e.report_id || "")}${e.detail ? `<br><span class="muted small">${esc(auditDetail(e))}</span>` : ""}</td>
+    <td>${esc(e.target_id || e.report_id || "")}${e.detail ? `<br><span class="muted small">${esc(auditDetail(e))}</span>` : ""}${logMetaHtml(e)}</td>
     <td><span class="cite">${esc(e.request_id || "—")}</span></td></tr>`).join("")
     || `<tr><td colspan="7">${stateHtml("Không có dòng nhật ký nào khớp bộ lọc.")}</td></tr>`;
   const m = await call("GET", "/metrics");
@@ -1403,6 +1487,85 @@ const STEP_STATUS = {success:["Thành công","ok"], failed:["Thất bại","reje
   running:["Đang chạy","pending"], not_recorded:["Chưa ghi",""], skipped:["Bỏ qua",""]};
 const EVENT_NAMES = {deployment:"Triển khai", backup:"Sao lưu",
   restore_test:"Khôi phục thử", rollback:"Quay lại bản cũ"};
+// Giám sát nâng cao từ GET /monitoring: AI/token/chi phí/citation, độ trễ từng
+// chức năng, sự cố hệ thống và bộ nhớ đệm (cache). Thiếu dữ kiện thì nói rõ.
+function advancedMonitoringHtml(adv, loadError){
+  if (!adv)
+    return `<div class="card"><h2>Giám sát nâng cao</h2>${stateHtml(loadError
+      ? `Chưa xem được giám sát nâng cao: ${loadError}`
+      : "Máy chủ chưa trả dữ kiện giám sát nâng cao (token, chi phí, độ trễ từng chức năng, sự cố, bộ nhớ đệm).")}</div>`;
+  const ai = adv.ai || {};
+  const cache = adv.cache || {};
+  const sys = adv.system_events || {};
+  const windowText = adv.window_hours !== null && adv.window_hours !== undefined
+    ? ` trong ${fmtNum(adv.window_hours)} giờ gần nhất` : "";
+  const aiByFeature = (ai.by_feature || []).map(f => `<tr>
+    <td><b>${esc(featureName(pick(f, ["feature", "name"])))}</b></td>
+    <td>${esc(fmtNum(pick(f, ["calls", "requests", "count"])))}</td>
+    <td>${esc(fmtNum(pick(f, ["errors", "error_count"])))}</td>
+    <td>${esc(fmtNum(pick(f, ["total_tokens", "tokens"])))}</td>
+    <td>${esc(fmtCost(pick(f, ["estimated_cost_usd", "cost_usd", "estimated_cost"])))}</td>
+    <td>${esc(fmtNum(pick(f, ["no_citation_answers", "no_citation"])))}${pick(f, ["no_citation_rate"]) !== null ? ` (${esc(fmtRate(f.no_citation_rate))})` : ""}</td>
+    <td>${esc(fmtMs(f.avg_latency_ms))}</td><td>${esc(fmtMs(f.p95_latency_ms))}</td></tr>`).join("");
+  const featureRows = (adv.features || []).map(f => `<tr>
+    <td><b>${esc(featureName(f.feature))}</b>${FEATURE_NAMES[f.feature] ? `<span class="sub">${esc(f.feature)}</span>` : ""}</td>
+    <td>${esc(fmtNum(f.requests))}</td><td>${esc(fmtNum(f.errors))}</td>
+    <td>${esc(fmtMs(f.avg_latency_ms))}</td><td>${esc(fmtMs(f.p95_latency_ms))}</td>
+    <td>${esc(fmtMs(f.max_latency_ms))}</td></tr>`).join("");
+  const eventRows = (sys.recent || []).map(e => `<tr>
+    <td>${esc(fmtDate(e.at))}</td>
+    <td><span class="pill ${e.level === "error" || e.level === "critical" ? "rejected" : e.level === "warning" || e.level === "warn" ? "pending" : "ok"}">${esc(LEVEL_NAMES[e.level] || e.level || "—")}</span></td>
+    <td><b>${esc(e.event || "—")}</b>${e.component ? `<span class="sub">${esc(e.component)}</span>` : ""}</td>
+    <td>${esc(e.message || "—")}</td>
+    <td>${e.request_id ? `<span class="cite">${esc(e.request_id)}</span>` : "—"}</td>
+    <td>${esc(fmtMs(e.duration_ms))}</td></tr>`).join("");
+  return `
+    <div class="card"><h2>Giám sát AI${esc(windowText)}</h2>
+      <div class="grid">
+        <div class="card metric" style="margin:0"><div class="label">Lượt gọi model</div>
+          <div class="value-row"><span class="kpi">${esc(fmtNum(ai.calls))}</span></div>
+          <div class="note">Lỗi model: ${esc(fmtNum(ai.errors))} lượt (${esc(fmtRate(ai.error_rate))})</div></div>
+        <div class="card metric" style="margin:0"><div class="label">Token đã dùng</div>
+          <div class="value-row"><span class="kpi">${esc(fmtNum(ai.total_tokens))}</span></div>
+          <div class="note">Token vào (prompt): ${esc(fmtNum(ai.prompt_tokens))} · Token ra: ${esc(fmtNum(ai.completion_tokens))}</div></div>
+        <div class="card metric" style="margin:0"><div class="label">Chi phí ước tính</div>
+          <div class="value-row"><span class="kpi">${esc(fmtCost(ai.estimated_cost_usd))}</span></div>
+          <div class="note">Ước tính theo số token và đơn giá model đang cấu hình.</div></div>
+        <div class="card metric" style="margin:0"><div class="label">Trả lời không có citation</div>
+          <div class="value-row"><span class="kpi">${esc(fmtRate(ai.no_citation_rate))}</span></div>
+          <div class="note">Có citation: ${esc(fmtNum(ai.citation_answers))} · Không citation: ${esc(fmtNum(ai.no_citation_answers))}</div></div>
+      </div>
+      <div class="list-row mt"><span>Độ trễ gọi model trung bình</span><b>${esc(fmtMs(ai.avg_latency_ms))}</b></div>
+      <div class="list-row"><span>Độ trễ p95 (95% lượt gọi nhanh hơn mức này)</span><b>${esc(fmtMs(ai.p95_latency_ms))}</b></div>
+      ${aiByFeature ? `<h3 class="mt">AI theo từng chức năng</h3>
+        <div class="tablewrap"><table><thead><tr><th scope="col">Chức năng</th><th scope="col">Lượt gọi</th><th scope="col">Lỗi</th><th scope="col">Token</th><th scope="col">Chi phí ước tính</th><th scope="col">Không citation</th><th scope="col">Độ trễ trung bình</th><th scope="col">p95</th></tr></thead>
+        <tbody>${aiByFeature}</tbody></table></div>`
+        : `<p class="muted small mt">Chưa có lượt gọi AI nào theo từng chức năng${esc(windowText)}.</p>`}
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Độ trễ từng chức năng${esc(windowText)}</h2>
+        ${featureRows ? `<div class="tablewrap"><table><thead><tr><th scope="col">Chức năng</th><th scope="col">Yêu cầu</th><th scope="col">Lỗi</th><th scope="col">Trung bình</th><th scope="col">p95</th><th scope="col">Chậm nhất</th></tr></thead>
+          <tbody>${featureRows}</tbody></table></div>`
+          : stateHtml("Chưa có dữ kiện độ trễ theo chức năng.")}
+      </div>
+      <div class="card"><h2>Bộ nhớ đệm (cache)${esc(windowText)}</h2>
+        <div class="list-row"><span>Tỷ lệ trúng bộ nhớ đệm</span><b>${esc(fmtRate(cache.hit_rate))}</b></div>
+        <div class="list-row"><span>Trúng (dùng lại kết quả đã lưu)</span><b>${esc(fmtNum(cache.hits))}</b></div>
+        <div class="list-row"><span>Trượt (phải tính/tải lại)</span><b>${esc(fmtNum(cache.misses))}</b></div>
+        <div class="list-row"><span>Số mục đang lưu</span><b>${esc(fmtNum(cache.entries))}</b></div>
+        <p class="muted small mt">Trúng nhiều nghĩa là ít phải gọi lại model/tải lại dữ kiện, nhanh hơn và rẻ hơn.</p>
+      </div>
+    </div>
+    <div class="card"><h2>Sự cố hệ thống${esc(windowText)}</h2>
+      <div class="list-row"><span>Tổng sự kiện hệ thống</span><b>${esc(fmtNum(sys.total))}</b></div>
+      <div class="list-row"><span>Lỗi</span><b>${esc(fmtNum(sys.errors))}</b></div>
+      <div class="list-row"><span>Cảnh báo</span><b>${esc(fmtNum(sys.warnings))}</b></div>
+      ${eventRows ? `<h3 class="mt">Sự kiện gần nhất</h3>
+        <div class="tablewrap"><table><thead><tr><th scope="col">Thời gian</th><th scope="col">Mức</th><th scope="col">Sự kiện / thành phần</th><th scope="col">Nội dung</th><th scope="col">Mã truy vết</th><th scope="col">Thời gian xử lý</th></tr></thead>
+        <tbody>${eventRows}</tbody></table></div>`
+        : `<p class="muted small mt">Chưa ghi sự kiện hệ thống nào${esc(windowText)}.</p>`}
+    </div>`;
+}
 async function loadDeploy(){
   if (!accessToken) return;
   $("deployBody").innerHTML = stateHtml("Đang tải trạng thái triển khai…");
@@ -1432,6 +1595,17 @@ async function loadDeploy(){
     <td>${esc(e.detail || "")}${e.log_url ? `<br><a href="${esc(e.log_url)}" target="_blank" rel="noopener">Log chi tiết (đã che bí mật)</a>` : ""}</td></tr>`).join("");
   const mon = data.monitoring || {};
   const monSummary = mon.summary || {};
+  // Giám sát nâng cao nằm ở GET /monitoring (trường advanced); nếu bản máy chủ
+  // cũ chưa có hoặc tài khoản không đủ quyền thì vẫn hiện phần triển khai còn lại.
+  let advanced = mon.advanced || data.advanced || null;
+  let advancedError = "";
+  if (!advanced){
+    try {
+      const m = await call("GET", "/monitoring");
+      if (m.status === 200) advanced = m.data.advanced || null;
+      else advancedError = `máy chủ trả mã ${m.status}${m.data.detail ? ": " + m.data.detail : ""}.`;
+    } catch (e) { advancedError = "mất kết nối tới máy chủ."; }
+  }
   $("deployBody").innerHTML = `
     ${alerts}
     <div class="card"><h2>Giám sát và cảnh báo</h2>
@@ -1441,6 +1615,7 @@ async function loadDeploy(){
       <div class="list-row"><span>Nhật ký bị chặn / thất bại 24 giờ</span><span>${esc(monSummary.audit_counts?.blocked ?? "—")} / ${esc(monSummary.audit_counts?.failed ?? "—")}</span></div>
       <p class="muted small mt">Cảnh báo gồm dây chuyền đỏ, sao lưu cũ/thất bại, Jira không phản hồi, lỗi máy chủ, độ trễ và đăng nhập sai nhiều. Lịch sử triển khai và quay lại bản cũ có xác nhận ở bên dưới.</p>
     </div>
+    ${advancedMonitoringHtml(advanced, advancedError)}
     <div class="grid2">
       <div class="card"><h2>Phiên bản đang chạy</h2>
         <div class="list-row"><span>Phiên bản</span><b>${esc(cur.version)}</b></div>

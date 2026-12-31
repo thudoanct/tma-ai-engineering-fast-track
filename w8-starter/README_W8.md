@@ -229,13 +229,80 @@ nên không tự deploy thay quản trị và không báo thành công giả.
   `DATA_ENCRYPTION_KEY_PREVIOUS`. Nhật ký gắn chuỗi băm từng dòng,
   trigger kho chặn sửa/xóa, quản trị kiểm tại
   `GET /audit-logs/verify-chain`.
-- **Patch 14 giám sát/cảnh báo:** `GET /monitoring` và thẻ Giám sát
-  trên trang Triển khai gộp lỗi máy chủ, độ trễ, nhật ký bị chặn/
-  thất bại 24 giờ, dây chuyền đỏ, sao lưu cũ/thất bại, Jira không
-  phản hồi thành cảnh báo rõ mức.
+- **Patch 14 giám sát/cảnh báo nâng cao:** xem mục “Giám sát nâng
+  cao” ngay dưới đây.
 - **Patch 15 lịch sử/quay lại:** lịch sử triển khai giữ phiên bản,
   commit, người, kết quả, log; quay lại bản cũ bắt buộc xác nhận +
   lý do, chọn bản thành công trước, ghi yêu cầu và hướng dẫn
   Redeploy/revert nguyên văn, không báo deploy giả.
-- Patch 13 (hàng đợi/bộ nhớ đệm/tìm kiếm lớn) và Patch 16 (tuân
-  thủ/kiểm thử xâm nhập sâu) để sau theo quyết định phạm vi.
+- Patch 13 phần hàng đợi/tìm kiếm quy mô lớn và Patch 16 (tuân
+  thủ/kiểm thử xâm nhập sâu) để sau theo quyết định phạm vi; phần
+  bộ nhớ đệm nhẹ/chỉ mục phục vụ giám sát đã mô tả ở mục dưới.
+
+## Giám sát nâng cao (chuẩn ngân hàng cơ bản)
+
+Ba lớp ghi nhận nối với nhau bằng một mã truy vết duy nhất cho mỗi
+yêu cầu (`request_id`, đồng thời là `X-Trace-Id`/`X-Request-Id` trả
+về client), để từ một dòng nhật ký nghiệp vụ lần ra được sự kiện hệ
+thống và lượt gọi AI tương ứng, và ngược lại:
+
+- **Nhật ký nghiệp vụ (audit):** ai làm, hành động gì, trên đối
+  tượng/project nào, kết quả thành công/bị chặn/thất bại, thời điểm,
+  địa chỉ IP và chuỗi thiết bị/trình duyệt (User-Agent) của yêu cầu,
+  lý do (bắt buộc ở các thao tác nhạy cảm như cấp/thu hồi quyền, từ
+  chối, quay lại bản cũ; với lần bị chặn/thất bại ghi lý do chặn),
+  giá trị **trước/sau** của các trường liên quan (ví dụ vai trò/
+  project/trạng thái trước và sau khi đổi quyền) và **thời gian xử
+  lý** của yêu cầu. Giá trị trước/sau chỉ gồm trường cần đối chiếu,
+  đã che bí mật/dữ liệu cá nhân, không chép toàn bộ nội dung báo cáo
+  hay thân yêu cầu. Nhật ký chỉ ghi thêm, gắn chuỗi băm từng dòng và
+  trigger kho chặn sửa/xóa (Patch 12).
+- **Nhật ký hệ thống:** sự kiện kỹ thuật theo mức
+  (info/warning/error), thành phần phát sinh, mã trạng thái, thời
+  gian xử lý, IP/thiết bị và cùng mã truy vết; log JSON không ghi
+  Authorization, mật khẩu hay thân yêu cầu và luôn qua lớp che bí
+  mật. Lỗi không lường trước trả thông báo chung kèm mã truy vết để
+  đối chiếu, không lộ chi tiết nội bộ cho người dùng.
+- **Đo lượt gọi AI:** mỗi lượt gọi mô hình ghi chức năng (hỏi tài
+  liệu, soạn nháp...), model, người/project, mã truy vết, trạng thái
+  và loại lỗi nếu hỏng, số token vào/ra/tổng, chi phí ước tính, độ
+  trễ, số citation và có tìm thấy nguồn hay không. `GET /monitoring`
+  (chỉ PM/quản trị) tổng hợp 24 giờ gần nhất: tổng token/chi phí,
+  **tỉ lệ câu trả lời không có citation**, số và tỉ lệ **lỗi model**,
+  độ trễ trung bình/p95/lớn nhất và **độ trễ, token, chi phí, lỗi
+  tách theo từng chức năng**, kèm sự kiện hệ thống gần nhất.
+
+**Cảnh báo** gộp thành mức cảnh báo/nghiêm trọng rõ ràng: tỉ lệ và số
+lỗi máy chủ 5xx, độ trễ vượt ngưỡng, nhật ký bị chặn/thất bại và
+đăng nhập sai/truy cập trái quyền tăng bất thường, dây chuyền triển
+khai đỏ hoặc chạy quá lâu, sao lưu cũ/thất bại, Jira không phản hồi.
+Ngưỡng có mẫu tối thiểu cho tỉ lệ lỗi để một lỗi lẻ trên ít yêu cầu
+không thành cảnh báo tỉ lệ. Cảnh báo hiện trong ứng dụng (trang
+Triển khai/thẻ Giám sát) để người vận hành xử lý; hệ thống không tự
+sửa lỗi và chưa gửi cảnh báo ra email/chat/bên thứ ba.
+
+**Bộ nhớ đệm nhẹ và chỉ mục:** các tổng hợp giám sát và truy vấn lặp
+dùng bộ nhớ đệm nhẹ trong tiến trình có thời hạn hết hạn ngắn, khóa
+theo phạm vi quyền/project để không lẫn dữ liệu giữa các project,
+không đệm bí mật, phiên đăng nhập hay câu trả lời nhạy cảm; ghi dữ
+liệu mới làm mới/hết hạn mục liên quan. Truy vấn nhật ký/sự kiện/AI
+dựa trên chỉ mục theo thời gian, mã truy vết, người thực hiện, hành
+động, project, mức sự kiện và chức năng AI, lọc/phân trang phía máy
+chủ và tổng hợp bằng SQL thay vì tải toàn bảng.
+
+**Giới hạn trung thực:** chi phí AI là **ước tính** từ số token nhà
+cung cấp trả về và đơn giá cấu hình, không phải hóa đơn; lượt gọi
+không có số token/đơn giá thì chi phí không xác định, không suy
+diễn thành 0 đồng. Tỉ lệ không citation tính trên các lượt AI đã ghi
+nhận và gồm cả lượt từ chối vì không có nguồn, nên phải đọc cùng số
+lượt từ chối/lỗi chứ không kết luận một mình là chất lượng kém. IP/
+thiết bị là dữ kiện truy vết, có thể là địa chỉ qua proxy/NAT nên
+không dùng một mình để kết luận danh tính; quyền xem giám sát/nhật
+ký giới hạn theo vai trò/project như phần phân quyền. Bộ nhớ đệm chỉ
+trong một tiến trình (mất khi khởi động lại, không đồng bộ nhiều bản
+chạy song song như Redis), chỉ mục giúp truy vấn nhanh ở quy mô hiện
+tại chứ chưa thay kho log/chỉ số chuyên dụng, lưu trữ dài hạn và
+chính sách xóa nhật ký theo hạn vẫn cần vận hành đặt riêng. Đây là
+chuẩn giám sát cơ bản kiểu ngân hàng cho hệ thống nội bộ, chưa phải
+hệ giám sát tập trung (SIEM/APM), chưa có cảnh báo trực 24/7 hay tự
+động khắc phục.

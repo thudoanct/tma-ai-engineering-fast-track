@@ -59,6 +59,32 @@ luận/file sao lưu.
   luôn qua che bí mật. Lỗi không lường trước trả thông báo chung kèm
   mã truy vết.
 
+## Giám sát nâng cao và dữ kiện truy vết
+
+- Nhật ký nghiệp vụ, nhật ký hệ thống và bản ghi lượt gọi AI dùng
+  chung mã truy vết của yêu cầu. Nhật ký nghiệp vụ ghi IP, chuỗi
+  thiết bị/trình duyệt, lý do, giá trị trước/sau của trường liên
+  quan và thời gian xử lý; các giá trị này qua lớp che bí mật/dữ
+  liệu cá nhân, không lưu mật khẩu, mã phiên, Authorization, thân
+  yêu cầu hay toàn bộ nội dung nhạy cảm. Chỉ ghi thêm, chuỗi băm và
+  trigger chặn sửa/xóa giữ tính toàn vẹn ở tầng kho.
+- Giám sát AI ghi chức năng, model, người/project, mã truy vết,
+  trạng thái/loại lỗi model, token vào/ra/tổng, chi phí ước tính, độ
+  trễ, số citation/có nguồn hay không; tổng hợp tỉ lệ không
+  citation, tỉ lệ lỗi model và độ trễ theo chức năng cho PM/quản trị.
+  Chi phí chỉ là ước tính từ token nhà cung cấp trả về và đơn giá
+  cấu hình; thiếu token/đơn giá thì không kết luận chi phí bằng 0.
+- Cảnh báo theo ngưỡng (lỗi 5xx, độ trễ, bị chặn/thất bại, đăng nhập
+  sai/trái quyền, dây chuyền, sao lưu, Jira) hiện trong ứng dụng;
+  chưa gửi cảnh báo ra kênh ngoài và không tự khắc phục. Bộ nhớ đệm
+  nhẹ có hết hạn, khóa theo phạm vi quyền/project, không đệm bí mật/
+  phiên/câu trả lời nhạy cảm; chỉ mục theo thời gian, mã truy vết,
+  người, hành động, project, mức sự kiện và chức năng AI phục vụ lọc
+  phía máy chủ. IP/thiết bị có thể qua proxy/NAT nên chỉ là bằng
+  chứng truy vết phụ trợ, không tự nó chứng minh danh tính; hạn lưu
+  và xóa nhật ký dài hạn cần chính sách vận hành riêng, hệ thống
+  chưa thay SIEM/APM tập trung hay trực cảnh báo 24/7.
+
 ## Triển khai và sao lưu
 
 - CI quét bí mật (không `.env`/`reports.db`/khóa trong mã) và thư viện

@@ -37,6 +37,21 @@ sao lưu/khôi phục thử, kiểm thử hiệu năng và khả năng truy cậ
   lại bản cũ có xác nhận kèm lệnh thực hiện. CI `w8-ci` lint → test →
   eval → quét bí mật/thư viện → đóng gói → deploy Railway chỉ khi có
   secret → health sau deploy → ghi sự kiện triển khai.
+- **Giám sát nâng cao (Patch 14 mở rộng):** nhật ký nghiệp vụ, nhật
+  ký hệ thống và lượt gọi AI nối bằng một mã truy vết cho mỗi yêu
+  cầu; mỗi dòng ghi người thực hiện, IP/thiết bị, lý do, giá trị
+  trước/sau đã che bí mật và thời gian xử lý. `GET /monitoring` tổng
+  hợp token/chi phí AI ước tính, tỉ lệ trả lời không citation, lỗi
+  model, độ trễ trung bình/p95 và theo từng chức năng, sự kiện hệ
+  thống gần nhất; cảnh báo theo ngưỡng cho lỗi 5xx, độ trễ, nhật ký
+  bị chặn/thất bại, đăng nhập sai, dây chuyền đỏ, sao lưu và Jira.
+  Bộ nhớ đệm nhẹ có hết hạn theo phạm vi quyền/project và chỉ mục
+  theo thời gian/mã truy vết/người/hành động/project/chức năng giúp
+  lọc, phân trang và tổng hợp phía máy chủ. Giới hạn: chi phí là ước
+  tính theo token/đơn giá cấu hình, không phải hóa đơn; tỉ lệ không
+  citation gồm cả lượt từ chối không nguồn; cảnh báo chỉ trong ứng
+  dụng, chưa gửi ra ngoài/tự khắc phục; bộ nhớ đệm một tiến trình,
+  chưa phải Redis/SIEM/APM tập trung.
 - **Kiểm thử (Patch 09):** hành trình trọn đăng nhập → gửi → nhật ký
   → Excel, hiệu năng kho 3.000 bản, bàn phím/nhãn/tương phản/thông
   báo lỗi, test hồi quy cho lỗi cũ.

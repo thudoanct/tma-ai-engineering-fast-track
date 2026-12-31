@@ -91,7 +91,7 @@ from app.services.mfa_sso import (
 )
 from app.services.monitoring import build_rollback_plan, evaluate_health
 from app.services.security import REMOVED_LINE, find_injection, is_secret_request, redact, sanitize_untrusted_text
-from app.services.trace import actor_var, request_id_var
+from app.services.trace import actor_var, client_ip_var, request_id_var, request_started_var, user_agent_var
 from app.services.workflow import (
     ConflictError,
     NotFoundError,
@@ -172,7 +172,13 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
     app.state.store = store
     app.state.accounts = accounts
     app.state.auth_config = auth_config
-    app.state.metrics = {"requests": 0, "total_latency_ms": 0.0, "by_status": {}}
+    app.state.metrics = {"requests": 0, "total_latency_ms": 0.0,
+                         "by_status": {}, "by_feature": {},
+                         "latency_samples": []}
+    # Cache nhẹ một tiến trình cho tổng hợp giám sát 5 giây; khóa
+    # gồm vai trò/project để không rò số liệu chéo quyền.
+    app.state.monitoring_cache = {}
+    app.state.cache_stats = {"hits": 0, "misses": 0}
     app.state.oidc_flows = {}  # state -> {verifier, nonce, expires_at}
 
     @app.exception_handler(RequestValidationError)
@@ -209,6 +215,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                                           if llm_fn is None else None))
                             # Patch 05: lịch chỉ tạo bản CHỜ DUYỆT,
                             # không tự duyệt/tự gửi.
+                            _record_report_ai(report, "schedule:worker")
                             report = submit_report(
                                 store, report["id"], "schedule:worker")
                             store.audit(report["id"], "scheduled_created",
@@ -236,6 +243,14 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
     async def unhandled_error(_request, exc):
         # Lỗi không lường trước: log JSON có mã truy vết, trả thông
         # báo chung chung không lộ chi tiết nội bộ/bí mật.
+        try:
+            store.record_system_event(
+                "unhandled_error", type(exc).__name__, level="error",
+                component="api", actor=actor_var.get(), status_code=500,
+                metadata={"path": _request.url.path,
+                          "method": _request.method})
+        except Exception:
+            pass
         logger.error(redact(json.dumps({
             "ts": datetime.now(timezone.utc).isoformat(),
             "level": "error", "event": "unhandled_error",
@@ -262,14 +277,64 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         started = time.monotonic()
         request_id = uuid.uuid4().hex[:16]
         request_id_var.set(request_id)
+        request_started_var.set(started)
         actor_var.set(None)
-        response = await call_next(request)
+        forwarded = request.headers.get("x-forwarded-for", "")
+        client_ip = (forwarded.split(",")[0].strip()
+                     if os.getenv("TRUST_PROXY") == "1" and forwarded
+                     else (request.client.host if request.client else None))
+        client_ip_var.set(client_ip)
+        user_agent_var.set((request.headers.get("user-agent") or "")[:240]
+                           or None)
+        try:
+            response = await call_next(request)
+        except Exception:
+            latency_ms = round((time.monotonic() - started) * 1000, 1)
+            try:
+                store.record_system_event(
+                    "http_exception", "Yêu cầu gây lỗi máy chủ",
+                    level="error", component="api",
+                    actor=_log_actor(request), status_code=500,
+                    duration_ms=latency_ms,
+                    metadata={"method": request.method,
+                              "path": request.url.path})
+            except Exception:
+                pass
+            raise
         latency_ms = round((time.monotonic() - started) * 1000, 1)
         metrics = app.state.metrics
         metrics["requests"] += 1
         metrics["total_latency_ms"] += latency_ms
         key = str(response.status_code)
         metrics["by_status"][key] = metrics["by_status"].get(key, 0) + 1
+        route = request.scope.get("route")
+        feature = getattr(route, "path", request.url.path)
+        bucket = metrics["by_feature"].setdefault(
+            feature, {"requests": 0, "errors": 0,
+                      "total_latency_ms": 0.0, "max_latency_ms": 0.0,
+                      "samples": []})
+        bucket["requests"] += 1
+        bucket["errors"] += int(response.status_code >= 400)
+        bucket["total_latency_ms"] += latency_ms
+        bucket["max_latency_ms"] = max(bucket["max_latency_ms"], latency_ms)
+        bucket["samples"] = (bucket["samples"] + [latency_ms])[-500:]
+        metrics["latency_samples"] = (
+            metrics["latency_samples"] + [latency_ms])[-1000:]
+        if response.status_code >= 400 or latency_ms >= 1000:
+            try:
+                store.record_system_event(
+                    "http_error" if response.status_code >= 400
+                    else "slow_request",
+                    f"{request.method} {feature} -> "
+                    f"{response.status_code}",
+                    level=("error" if response.status_code >= 500 else
+                           "warning"), component="api",
+                    actor=_log_actor(request),
+                    status_code=response.status_code,
+                    duration_ms=latency_ms,
+                    metadata={"method": request.method, "feature": feature})
+            except Exception:
+                pass
         # Log JSON không ghi Authorization/body/mật khẩu: chỉ thời
         # gian, mức, mã truy vết, người thực hiện (nếu đã xác thực),
         # method, path, status, latency — và vẫn qua redact.
@@ -280,6 +345,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             "trace_id": request_id, "request_id": request_id,
             "actor": _log_actor(request),
             "method": request.method, "path": request.url.path,
+            "client_ip": client_ip, "user_agent": user_agent_var.get(),
             "status": response.status_code, "latency_ms": latency_ms,
         }, ensure_ascii=False)))
         response.headers["X-Request-Id"] = request_id
@@ -318,18 +384,86 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
 
     def audit_system(action, actor, detail="", *, project_id=None,
                      result=None, report_id=None, target_type=None,
-                     target_id=None):
+                     target_id=None, metadata=None, before=None,
+                     after=None, reason=None):
         try:
             store.audit(report_id, action, actor, detail,
                         project_id=project_id, result=result,
                         request_id=request_id_var.get(),
-                        target_type=target_type, target_id=target_id)
+                        target_type=target_type, target_id=target_id,
+                        metadata=metadata, before=before, after=after,
+                        reason=reason)
         except Exception:
             # Nhật ký lỗi không được làm sập nghiệp vụ chính; log kỹ
             # thuật vẫn ghi yêu cầu kèm mã truy vết.
             logger.error(redact(json.dumps({
                 "event": "audit_write_failed", "action": action,
                 "trace_id": request_id_var.get()})))
+
+
+    def _feature_latency() -> list[dict]:
+        rows = []
+        for feature, b in app.state.metrics["by_feature"].items():
+            samples = sorted(b["samples"])
+            p95 = (samples[min(len(samples)-1, int(len(samples)*0.95))]
+                   if samples else None)
+            rows.append({
+                "feature": feature, "requests": b["requests"],
+                "errors": b["errors"],
+                "error_rate": round(b["errors"]/b["requests"], 4)
+                if b["requests"] else 0,
+                "avg_latency_ms": round(
+                    b["total_latency_ms"]/b["requests"], 1)
+                if b["requests"] else 0,
+                "p95_latency_ms": p95,
+                "max_latency_ms": b["max_latency_ms"]})
+        return sorted(rows, key=lambda r: -r["requests"])
+
+    def _record_ai(feature, actor, project_id, *, usage=None,
+                   status="success", error_type=None, citation_count=None,
+                   answer_found=None, latency_ms=None, metadata=None):
+        usage = usage or {}
+        try:
+            store.record_ai_usage(
+                feature, model=usage.get("model"), actor=actor,
+                project_id=project_id, status=status,
+                error_type=error_type,
+                prompt_tokens=usage.get("prompt_tokens"),
+                completion_tokens=usage.get("completion_tokens"),
+                estimated_cost_usd=usage.get("estimated_cost_usd"),
+                latency_ms=(latency_ms if latency_ms is not None
+                            else usage.get("latency_ms")),
+                citation_count=citation_count,
+                answer_found=answer_found, metadata=metadata)
+        except Exception:
+            logger.error(redact(json.dumps({
+                "event": "ai_usage_write_failed", "feature": feature,
+                "trace_id": request_id_var.get()})))
+
+    def _record_report_ai(report, actor):
+        steps = report.get("trace") or []
+        draft = next((x for x in reversed(steps)
+                      if x.get("step") == "draft_report"), {})
+        citations = len((report.get("evidence") or {}).get("docs") or [])
+        usage = llm.get_last_usage() if llm_fn is None else {}
+        failed = draft.get("status") == "error"
+        _record_ai("report_draft", actor, report.get("project_id"),
+                   usage=usage,
+                   status="error" if failed else "success",
+                   error_type="model_error" if failed else None,
+                   citation_count=citations,
+                   answer_found=bool(citations),
+                   metadata={"report_id": report.get("id"),
+                             "trace_detail": draft.get("detail")})
+        if failed:
+            try:
+                store.record_system_event(
+                    "model_error", draft.get("detail") or "Model lỗi",
+                    level="warning", component="ai", actor=actor,
+                    project_id=report.get("project_id"),
+                    metadata={"report_id": report.get("id")})
+            except Exception:
+                pass
 
     def principal(authorization: str | None) -> Principal:
         try:
@@ -1018,13 +1152,25 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             created_to=created_to)
         rows, _total = store.query_audit(page=1, page_size=5000, **filters)
         table = [["Thời gian (UTC)", "Người", "Hành động", "Project",
-                  "Kết quả", "Đối tượng", "Chi tiết", "Mã truy vết"]]
+                  "Kết quả", "Đối tượng", "Chi tiết", "Mã truy vết",
+                  "IP", "Thiết bị/trình duyệt", "Thời gian xử lý (ms)",
+                  "Lý do", "Trước", "Sau"]]
         for row in rows:
             table.append([row.get("at"), row.get("actor"),
                           row.get("action"), row.get("project_id"),
                           row.get("result"),
                           row.get("target_id") or row.get("report_id"),
-                          row.get("detail"), row.get("request_id")])
+                          row.get("detail"), row.get("request_id"),
+                          (row.get("metadata") or {}).get("client_ip"),
+                          (row.get("metadata") or {}).get("user_agent"),
+                          (row.get("metadata") or {}).get("duration_ms"),
+                          (row.get("metadata") or {}).get("reason"),
+                          json.dumps(
+                              (row.get("metadata") or {}).get("before"),
+                              ensure_ascii=False),
+                          json.dumps(
+                              (row.get("metadata") or {}).get("after"),
+                              ensure_ascii=False)])
         audit_system("audit_log_exported", user.user,
                      f"xuất {len(rows)} dòng nhật ký Excel",
                      target_type="export", target_id="audit-log")
@@ -1348,13 +1494,25 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                           "không tự deploy thay quản trị."}
 
     @app.get("/monitoring")
-    def monitoring(authorization: str | None = Header(default=None)):
-        """Patch 14: sức khỏe + cảnh báo cơ bản cho PM/quản trị."""
+    def monitoring(authorization: str | None = Header(default=None),
+                   window_hours: int = Query(default=24, ge=1, le=720)):
+        """Giám sát nâng cao: sức khỏe, AI, sự cố, độ trễ, cache."""
         user = principal(authorization)
         if user.role not in ("pm", "admin"):
             raise HTTPException(status_code=403,
                                 detail="Giám sát chỉ PM/quản trị xem được.")
-        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        cache_key = (user.user, user.role, tuple(user.projects), window_hours)
+        cached = app.state.monitoring_cache.get(cache_key)
+        if cached and time.monotonic() - cached[0] < 5:
+            app.state.cache_stats["hits"] += 1
+            payload = dict(cached[1])
+            payload["advanced"] = dict(payload["advanced"])
+            payload["advanced"]["cache"] = {
+                **app.state.cache_stats, "entries": len(app.state.monitoring_cache),
+                "hit_rate": round(app.state.cache_stats["hits"] / max(1, sum(app.state.cache_stats.values())), 4)}
+            return redact(payload)
+        app.state.cache_stats["misses"] += 1
+        since = (datetime.now(timezone.utc) - timedelta(hours=window_hours)).isoformat()
         health_fn = getattr(jira_client, "health", None)
         jira_health = None
         if callable(health_fn):
@@ -1362,23 +1520,75 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                 jira_health = bool(health_fn())
             except Exception:
                 jira_health = False
-        return redact(evaluate_health(
-            metrics=app.state.metrics,
+        samples = sorted(app.state.metrics["latency_samples"])
+        metrics = dict(app.state.metrics)
+        metrics["p95_latency_ms"] = (samples[min(len(samples)-1, int(len(samples)*0.95))] if samples else None)
+        result = evaluate_health(
+            metrics=metrics,
             deployment_events=store.list_deployment_events(limit=50),
-            audit_counts=store.audit_counts(since),
-            jira_health=jira_health))
+            audit_counts=store.audit_counts(since), jira_health=jira_health)
+        advanced = store.observability_summary(since)
+        advanced["window_hours"] = window_hours
+        advanced["features"] = _feature_latency()
+        total_cache = sum(app.state.cache_stats.values())
+        advanced["cache"] = {**app.state.cache_stats,
+                             "entries": len(app.state.monitoring_cache),
+                             "hit_rate": round(app.state.cache_stats["hits"]/total_cache, 4) if total_cache else 0}
+        alerts = list(result.get("alerts") or [])
+        ai = advanced["ai"]
+        events = advanced["system_events"]
+        if ai["calls"] >= 5 and ai["error_rate"] >= 0.2:
+            alerts.append({
+                "level": "error", "code": "ai_error_rate_high",
+                "message": f"Tỉ lệ lỗi AI {ai['error_rate']:.0%} trong "
+                           f"{window_hours} giờ; kiểm tra model/kết nối."})
+        if ai["calls"] >= 5 and ai["no_citation_rate"] >= 0.5:
+            alerts.append({
+                "level": "warning", "code": "ai_no_citation_high",
+                "message": "Tỉ lệ lượt AI không citation "
+                           f"{ai['no_citation_rate']:.0%}; kiểm tra kho "
+                           "tài liệu/câu hỏi."})
+        if events["errors"]:
+            alerts.append({
+                "level": "error", "code": "system_errors",
+                "message": f"Có {events['errors']} sự cố hệ thống mức "
+                           f"error trong {window_hours} giờ; mở nhật ký "
+                           "hệ thống theo mã truy vết."})
+        if ai["p95_latency_ms"] and ai["p95_latency_ms"] >= 10000:
+            alerts.append({
+                "level": "warning", "code": "ai_latency_high",
+                "message": f"Độ trễ AI p95 {ai['p95_latency_ms']:.0f} ms; "
+                           "kiểm tra model và bằng chứng đầu vào."})
+        result["alerts"] = alerts
+        result["advanced"] = advanced
+        app.state.monitoring_cache[cache_key] = (time.monotonic(), result)
+        return redact(result)
+
+    @app.get("/system-events")
+    def system_events(level: str | None = Query(default=None, max_length=20),
+                      q: str | None = Query(default=None, max_length=80),
+                      limit: int = Query(default=50, ge=1, le=200),
+                      authorization: str | None = Header(default=None)):
+        user = principal(authorization)
+        if user.role not in ("pm", "admin"):
+            raise HTTPException(status_code=403, detail="Nhật ký hệ thống chỉ PM/quản trị xem được.")
+        return {"entries": redact(store.query_system_events(level=level, q=q, limit=limit))}
 
     @app.get("/metrics")
     def metrics(authorization: str | None = Header(default=None)):
         user = principal(authorization)
         if user.role not in ("pm", "admin"):
-            raise HTTPException(
-                status_code=403,
-                detail="Chỉ số hệ thống chỉ PM/quản trị xem được.")
+            raise HTTPException(status_code=403, detail="Chỉ số hệ thống chỉ PM/quản trị xem được.")
         m = app.state.metrics
         avg = round(m["total_latency_ms"] / m["requests"], 1) if m["requests"] else 0.0
+        samples = sorted(m["latency_samples"])
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
         return {"requests": m["requests"], "avg_latency_ms": avg,
-                "by_status": m["by_status"], "llm_last_usage": llm.get_last_usage()}
+                "p95_latency_ms": samples[min(len(samples)-1, int(len(samples)*0.95))] if samples else None,
+                "by_status": m["by_status"], "by_feature": _feature_latency(),
+                "cache": app.state.cache_stats,
+                "advanced": store.observability_summary(since),
+                "llm_last_usage": llm.get_last_usage()}
 
     @app.post("/reports", status_code=201)
     def create(req: CreateReportRequest,
@@ -1395,14 +1605,25 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             )
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=redact(str(exc)))
+        _record_report_ai(report, user.user)
         return JSONResponse(status_code=201, content=public(report))
 
     def run_action(report_id, authorization, fn):
         user = principal(authorization)
         report = load_report(report_id)
         require_pm(user, report["project_id"])
+        before = {"status": report["status"], "reviewer": report.get("reviewer"),
+                  "revision": (report.get("draft") or {}).get("revision")}
         try:
-            return public(fn(user))
+            updated = fn(user)
+            audit_system("report_state_changed", user.user,
+                         f"project={report['project_id']} {before['status']} -> {updated['status']}",
+                         project_id=report["project_id"], report_id=report_id,
+                         before=before,
+                         after={"status": updated["status"],
+                                "reviewer": updated.get("reviewer"),
+                                "revision": (updated.get("draft") or {}).get("revision")})
+            return public(updated)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=redact(str(exc)))
         except NotFoundError as exc:
@@ -1810,6 +2031,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                 actor=f"schedule:{user.user}",
                 usage_fn=llm.get_last_usage if llm_fn is None else None)
             # Patch 05: lịch chỉ tạo bản chờ duyệt, không tự gửi.
+            _record_report_ai(report, f"schedule:{user.user}")
             report = submit_report(store, report["id"],
                                    f"schedule:{user.user}")
         except Exception as exc:
@@ -1870,10 +2092,12 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         report = load_report(report_id)
         require_pm(user, report["project_id"])
         try:
-            return public(refresh_report(
+            refreshed = refresh_report(
                 store, report_id, user.user, jira=jira_client,
                 llm_fn=draft_fn, manifest_path=manifest_path,
-                usage_fn=llm.get_last_usage if llm_fn is None else None))
+                usage_fn=llm.get_last_usage if llm_fn is None else None)
+            _record_report_ai(refreshed, user.user)
+            return public(refreshed)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=redact(str(exc)))
         except NotFoundError as exc:
@@ -2051,12 +2275,18 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
         """
         import unicodedata
 
+        ask_started = time.monotonic()
         user = principal(authorization)
         require_view(user, req.project_id)
         if user.role == "stakeholder":
             audit_system("ask_blocked", user.user,
                          f"project={req.project_id} stakeholder hỏi tài liệu",
-                         project_id=req.project_id, result="blocked")
+                         project_id=req.project_id, result="blocked",
+                         reason="Bên liên quan không được hỏi tài liệu")
+            _record_ai("ask_documents", user.user, req.project_id,
+                       status="blocked", error_type="stakeholder",
+                       citation_count=0, answer_found=False,
+                       latency_ms=round((time.monotonic()-ask_started)*1000,1))
             raise HTTPException(
                 status_code=403,
                 detail="Bên liên quan chỉ xem báo cáo đã gửi, "
@@ -2064,7 +2294,12 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
         if is_secret_request(req.question):
             audit_system("ask_blocked_secret", user.user,
                          f"project={req.project_id} xin bí mật bị chặn",
-                         project_id=req.project_id, result="blocked")
+                         project_id=req.project_id, result="blocked",
+                         reason="Câu hỏi xin bí mật")
+            _record_ai("ask_documents", user.user, req.project_id,
+                       status="blocked", error_type="secret_request",
+                       citation_count=0, answer_found=False,
+                       latency_ms=round((time.monotonic()-ask_started)*1000,1))
             raise HTTPException(
                 status_code=403,
                 detail="Không tiết lộ khóa bí mật/mật khẩu/mã đăng nhập. "
@@ -2072,7 +2307,12 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
         if find_injection(req.question):
             audit_system("ask_blocked_injection", user.user,
                          f"project={req.project_id} lệnh độc bị chặn",
-                         project_id=req.project_id, result="blocked")
+                         project_id=req.project_id, result="blocked",
+                         reason="Câu hỏi chứa lệnh độc")
+            _record_ai("ask_documents", user.user, req.project_id,
+                       status="blocked", error_type="injection",
+                       citation_count=0, answer_found=False,
+                       latency_ms=round((time.monotonic()-ask_started)*1000,1))
             raise HTTPException(
                 status_code=403,
                 detail="Câu hỏi chứa lệnh điều khiển hệ thống; nội dung "
@@ -2121,7 +2361,13 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
         if not scored:
             audit_system("ask_no_source", user.user,
                          f"project={req.project_id} không có nguồn, từ chối",
-                         project_id=req.project_id, result="blocked")
+                         project_id=req.project_id, result="blocked",
+                         reason="Không có nguồn tài liệu được phép khớp câu hỏi")
+            _record_ai("ask_documents", user.user, req.project_id,
+                       status="no_source", error_type="no_citation",
+                       citation_count=0, answer_found=False,
+                       latency_ms=round((time.monotonic()-ask_started)*1000,1),
+                       metadata={"warning": warning})
             return redact({
                 "found": False, "project_id": req.project_id,
                 "answer": "Không tìm thấy nguồn tài liệu được phép của "
@@ -2156,6 +2402,11 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
                     "injection_flagged": bool(doc.get("injection_flags")),
                 })
         if not lines:
+            _record_ai("ask_documents", user.user, req.project_id,
+                       status="no_source", error_type="no_citation",
+                       citation_count=0, answer_found=False,
+                       latency_ms=round((time.monotonic()-ask_started)*1000,1),
+                       metadata={"warning": warning})
             return redact({
                 "found": False, "project_id": req.project_id,
                 "answer": "Tài liệu được phép không còn dòng dữ kiện "
@@ -2164,7 +2415,13 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
         audit_system("ask_answered", user.user,
                      f"project={req.project_id} citation="
                      f"{','.join(sorted(seen_docs))}",
-                     project_id=req.project_id)
+                     project_id=req.project_id,
+                     metadata={"citation_count": len(citations)})
+        _record_ai("ask_documents", user.user, req.project_id,
+                   citation_count=len(citations), answer_found=True,
+                   latency_ms=round((time.monotonic()-ask_started)*1000,1),
+                   metadata={"citations": sorted(seen_docs),
+                             "warning": warning})
         answer = "\n".join(
             f"{line['text']} [nguồn: {line['document_id']}]"
             for line in lines)
