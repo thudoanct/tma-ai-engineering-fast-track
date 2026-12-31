@@ -212,8 +212,12 @@ def test_patch07_08_ui_pages_and_ci():
         assert label in HTML, label
     assert 'call("GET", "/audit-logs?"' in HTML
     assert 'call("GET", "/deployment")' in HTML
-    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
-        encoding="utf-8")
+    # Trên GitHub file CI nằm ở gốc repo; bản zip local nằm trong
+    # w8-starter. Ưu tiên gốc repo, không có mới đọc bản local.
+    ci_path = ROOT.parent / ".github" / "workflows" / "ci.yml"
+    if not ci_path.exists():
+        ci_path = ROOT / ".github" / "workflows" / "ci.yml"
+    ci = ci_path.read_text(encoding="utf-8")
     assert "w8-starter" in ci and "week8" in ci and "w7-starter" not in ci
     assert "pip_audit" in ci and "RAILWAY_TOKEN" in ci
     assert "Kiểm tra sức khỏe staging sau deploy" in ci
