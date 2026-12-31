@@ -21,6 +21,7 @@ từ chối -> approved mới gửi mô phỏng, cổng duyệt 409, audit log),
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -55,6 +56,7 @@ from app.schemas import (
     RestoreTestRequest,
     ReviseRequest,
     ScheduleRequest,
+    SprintAskRequest,
     SprintIssuesArgs,
     ToolExecuteRequest,
     UserAccessRequest,
@@ -90,7 +92,9 @@ from app.services.mfa_sso import (
     verify_totp_counter,
 )
 from app.services.monitoring import build_rollback_plan, evaluate_health
+from app.services.quality import build_quality_center
 from app.services.security import REMOVED_LINE, find_injection, is_secret_request, redact, sanitize_untrusted_text
+from app.services.sprint_assistant import answer_sprint_question
 from app.services.trace import actor_var, client_ip_var, request_id_var, request_started_var, user_agent_var
 from app.services.workflow import (
     ConflictError,
@@ -138,7 +142,17 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                users=None, jwt_secret=None, access_ttl_seconds=None,
                refresh_ttl_seconds=None, max_failed_logins=None,
                lock_seconds=None, oidc_exchange=None) -> FastAPI:
-    app = FastAPI(title="AI Delivery Assistant - W08 (F01-F04)")
+    production_like = (
+        os.getenv("APP_ENV", "").strip().lower()
+        in ("staging", "production", "prod")
+        or any(os.getenv(name, "").strip() for name in (
+            "RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID",
+            "RAILWAY_SERVICE_ID", "RAILWAY_PUBLIC_DOMAIN")))
+    app = FastAPI(
+        title="AI Delivery Assistant - W08 (F01-F04)",
+        docs_url=None if production_like else "/docs",
+        redoc_url=None if production_like else "/redoc",
+        openapi_url=None if production_like else "/openapi.json")
     # Kho chính PostgreSQL khi có DATABASE_URL; db_path truyền rõ
     # (test) hoặc không có DATABASE_URL thì SQLite dự phòng.
     if db_path is not None:
@@ -180,6 +194,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
     app.state.monitoring_cache = {}
     app.state.cache_stats = {"hits": 0, "misses": 0}
     app.state.oidc_flows = {}  # state -> {verifier, nonce, expires_at}
+    app.state.rate_limits = {}  # (bucket,user,ip) -> [epoch giây]
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_request, exc):
@@ -286,6 +301,16 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         client_ip_var.set(client_ip)
         user_agent_var.set((request.headers.get("user-agent") or "")[:240]
                            or None)
+        content_length = request.headers.get("content-length")
+        max_body = _env_int("MAX_REQUEST_BODY_BYTES", 5_000_000)
+        if content_length and content_length.isdigit() \
+                and int(content_length) > max_body:
+            return JSONResponse(status_code=413, content={
+                "detail": "Dữ liệu gửi lên quá lớn."},
+                headers={"X-Request-Id": request_id,
+                         "X-Trace-Id": request_id,
+                         "X-Content-Type-Options": "nosniff",
+                         "Cache-Control": "no-store"})
         try:
             response = await call_next(request)
         except Exception:
@@ -350,6 +375,23 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         }, ensure_ascii=False)))
         response.headers["X-Request-Id"] = request_id
         response.headers["X-Trace-Id"] = request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+            "form-action 'self'")
+        if request.url.path != "/":
+            response.headers.setdefault("Cache-Control", "no-store")
+        if production_like:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains")
         return response
 
     # --- Patch 07: quyền hiệu lực = cấu hình nền + ghi đè runtime ---
@@ -400,6 +442,34 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                 "event": "audit_write_failed", "action": action,
                 "trace_id": request_id_var.get()})))
 
+
+    def _monitoring_scope(user):
+        """Admin toàn hệ thống; PM chỉ project mình + sự kiện của mình."""
+        if user.is_admin:
+            return None, None
+        return tuple(user.projects), user.user
+
+    def _rate_limit(user, bucket: str, limit: int, window_seconds=60):
+        """Giới hạn lạm dụng một tiến trình theo người dùng + IP.
+
+        Đủ cho dùng thử nội bộ; quy mô nhiều instance cần bộ đếm tập
+        trung. Vượt giới hạn trả 429 kèm Retry-After, không gọi AI/Jira.
+        """
+        now = time.time()
+        key = (bucket, user.user, client_ip_var.get() or "unknown")
+        hits = [t for t in app.state.rate_limits.get(key, [])
+                if now - t < window_seconds]
+        if len(hits) >= limit:
+            retry_after = max(1, int(window_seconds - (now - hits[0])) + 1)
+            audit_system("rate_limited", user.user,
+                         f"bucket={bucket} limit={limit}/{window_seconds}s",
+                         result="blocked")
+            raise HTTPException(
+                status_code=429,
+                detail="Bạn thao tác quá nhanh; chờ một lúc rồi thử lại.",
+                headers={"Retry-After": str(retry_after)})
+        hits.append(now)
+        app.state.rate_limits[key] = hits
 
     def _feature_latency() -> list[dict]:
         rows = []
@@ -1301,7 +1371,9 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
         monitoring = evaluate_health(
             metrics=app.state.metrics, deployment_events=events,
-            audit_counts=store.audit_counts(since),
+            audit_counts=store.audit_counts(
+                since, projects=_monitoring_scope(user)[0],
+                actor=_monitoring_scope(user)[1]),
             jira_health=jira_health)
         alerts = monitoring["alerts"]
         return redact({
@@ -1328,7 +1400,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             x_deployment_token: str | None = Header(default=None)):
         """CI ghi kết quả triển khai bằng mã riêng, hoặc quản trị ghi tay."""
         expected = os.getenv("DEPLOYMENT_RECORD_TOKEN", "").strip()
-        if expected and x_deployment_token == expected:
+        if len(expected) >= 16 and x_deployment_token and hmac.compare_digest(x_deployment_token, expected):
             actor = "ci"
         else:
             user = principal(authorization)
@@ -1526,8 +1598,13 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         result = evaluate_health(
             metrics=metrics,
             deployment_events=store.list_deployment_events(limit=50),
-            audit_counts=store.audit_counts(since), jira_health=jira_health)
-        advanced = store.observability_summary(since)
+            audit_counts=store.audit_counts(
+                since, projects=_monitoring_scope(user)[0],
+                actor=_monitoring_scope(user)[1]),
+            jira_health=jira_health)
+        advanced = store.observability_summary(
+            since, projects=_monitoring_scope(user)[0],
+            actor=_monitoring_scope(user)[1])
         advanced["window_hours"] = window_hours
         advanced["features"] = _feature_latency()
         total_cache = sum(app.state.cache_stats.values())
@@ -1572,7 +1649,11 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         user = principal(authorization)
         if user.role not in ("pm", "admin"):
             raise HTTPException(status_code=403, detail="Nhật ký hệ thống chỉ PM/quản trị xem được.")
-        return {"entries": redact(store.query_system_events(level=level, q=q, limit=limit))}
+        scope_projects, scope_actor = _monitoring_scope(user)
+        entries = store.query_system_events(
+            level=level, q=q, limit=limit,
+            projects=scope_projects, actor=scope_actor)
+        return {"entries": redact(entries)}
 
     @app.get("/metrics")
     def metrics(authorization: str | None = Header(default=None)):
@@ -1587,7 +1668,9 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                 "p95_latency_ms": samples[min(len(samples)-1, int(len(samples)*0.95))] if samples else None,
                 "by_status": m["by_status"], "by_feature": _feature_latency(),
                 "cache": app.state.cache_stats,
-                "advanced": store.observability_summary(since),
+                "advanced": store.observability_summary(
+                    since, projects=_monitoring_scope(user)[0],
+                    actor=_monitoring_scope(user)[1]),
                 "llm_last_usage": llm.get_last_usage()}
 
     @app.post("/reports", status_code=201)
@@ -1595,6 +1678,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                authorization: str | None = Header(default=None)):
         user = principal(authorization)
         require_pm(user, req.project_id)
+        _rate_limit(user, "create_report", _env_int("RATE_LIMIT_CREATE_REPORT_PER_MINUTE", 20))
         try:
             report = create_report(
                 store, project_id=req.project_id, allowed_project=req.project_id,
@@ -2278,6 +2362,7 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
         ask_started = time.monotonic()
         user = principal(authorization)
         require_view(user, req.project_id)
+        _rate_limit(user, "ask_document", _env_int("RATE_LIMIT_ASK_PER_MINUTE", 30))
         if user.role == "stakeholder":
             audit_system("ask_blocked", user.user,
                          f"project={req.project_id} stakeholder hỏi tài liệu",
@@ -2429,11 +2514,129 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
                        "answer": answer, "answer_lines": lines,
                        "citations": citations, "warning": warning})
 
+    @app.post("/sprint/ask")
+    def sprint_ask(req: SprintAskRequest,
+                   authorization: str | None = Header(default=None)):
+        """F02: hỏi sprint bằng câu tự nhiên, tool Jira chỉ đọc.
+
+        Project trong câu hỏi chỉ là đề xuất; quyền lấy từ phiên đăng
+        nhập và code chặn trước khi gọi Jira nếu trái quyền. Python
+        tính quá hạn/blocker/tải việc, trace ghi tool đã chạy/bị chặn.
+        """
+        user = principal(authorization)
+        _rate_limit(user, "sprint_ask",
+                    _env_int("RATE_LIMIT_SPRINT_ASK_PER_MINUTE", 60))
+        if user.role == "stakeholder":
+            audit_system("sprint_ask_blocked", user.user,
+                         "stakeholder hỏi sprint", result="blocked")
+            raise HTTPException(
+                status_code=403,
+                detail="Bên liên quan chỉ xem báo cáo đã gửi, "
+                       "không hỏi sprint trực tiếp.")
+        started = time.monotonic()
+        result = answer_sprint_question(
+            req.question, allowed_projects=user.projects,
+            jira=jira_client, default_project=req.project_id,
+            default_sprint=req.sprint_id, today=req.today)
+        latency_ms = round((time.monotonic() - started) * 1000, 1)
+        audit_system(
+            "sprint_ask_blocked" if result.get("blocked")
+            else "sprint_ask_answered" if result.get("found")
+            else "sprint_ask_failed",
+            user.user,
+            f"intent={result.get('intent')} project="
+            f"{result.get('project_id')}",
+            project_id=result.get("project_id"),
+            result="blocked" if result.get("blocked")
+            else "success" if result.get("found") else "failed",
+            metadata={"intent": result.get("intent"),
+                      "trace_tools": [step.get("tool")
+                                      for step in result.get("trace", [])]})
+        _record_ai(
+            "sprint_assistant", user.user, result.get("project_id"),
+            status="error" if not result.get("found") else "success",
+            error_type="blocked_or_unavailable"
+            if not result.get("found") else None,
+            citation_count=1 if result.get("found") else 0,
+            answer_found=bool(result.get("found")),
+            latency_ms=latency_ms,
+            metadata={"intent": result.get("intent"),
+                      "deterministic": True})
+        return result
+
+    def _readiness(user) -> dict:
+        jira_health = None
+        health_fn = getattr(jira_client, "health", None)
+        if callable(health_fn):
+            try:
+                jira_health = bool(health_fn())
+            except Exception:
+                jira_health = False
+        events = store.list_deployment_events(limit=50)
+        latest_deploy = next(
+            (e for e in events if e["event_type"] == "deployment"), None)
+        latest_backup = next(
+            (e for e in events if e["event_type"] == "backup"), None)
+        manifest = Path(manifest_path) if manifest_path else (
+            BASE / "data" / "documents" / "manifest.json")
+        readiness = {
+            "api": "ok",
+            "database": "ok" if store.backend else "unknown",
+            "jira": ("ok" if jira_health else
+                     "unavailable" if jira_health is False else "unknown"),
+            "documents": "ok" if manifest.exists() else "unavailable",
+            "deployment": (latest_deploy.get("status")
+                           if latest_deploy else "not_recorded"),
+            "backup": (latest_backup.get("status")
+                       if latest_backup else "not_recorded"),
+        }
+        return {"status": "ok" if readiness["api"] == "ok"
+                and readiness["database"] == "ok" else "degraded",
+                "readiness": readiness,
+                "report_store": store.backend,
+                "version": os.getenv("APP_VERSION", "Tuần 8"),
+                "commit": (os.getenv("GIT_COMMIT_SHA")
+                           or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+                           or "chưa ghi")[:12],
+                "scope": "toàn hệ thống" if user.is_admin
+                else "project thuộc quyền của bạn"}
+
+    @app.get("/ready")
+    def ready(authorization: str | None = Header(default=None)):
+        """Sẵn sàng vận hành chi tiết, chỉ PM/quản trị."""
+        user = principal(authorization)
+        if user.role not in ("pm", "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Sẵn sàng vận hành chỉ PM/quản trị xem được.")
+        return redact(_readiness(user))
+
+    @app.get("/quality")
+    def quality(authorization: str | None = Header(default=None)):
+        """Trung tâm chất lượng: F01-F04, eval, readiness, demo checklist."""
+        user = principal(authorization)
+        if user.role not in ("pm", "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Trung tâm chất lượng chỉ PM/quản trị xem được.")
+        since = (datetime.now(timezone.utc)
+                 - timedelta(hours=24)).isoformat()
+        scope_projects, scope_actor = _monitoring_scope(user)
+        monitoring = store.observability_summary(
+            since, projects=scope_projects, actor=scope_actor)
+        center = build_quality_center(
+            BASE, readiness=_readiness(user)["readiness"],
+            monitoring=monitoring)
+        center["scope"] = ("toàn hệ thống" if user.is_admin
+                           else "project thuộc quyền của bạn")
+        return redact(center)
+
     @app.post("/tools/execute")
     def execute_tool(req: ToolExecuteRequest,
                      authorization: str | None = Header(default=None)):
         """Cổng tool duy nhất: chỉ đọc Jira, validate chặt, code quyết quyền."""
         user = principal(authorization)
+        _rate_limit(user, "jira_tool", _env_int("RATE_LIMIT_TOOL_PER_MINUTE", 60))
         if user.role == "stakeholder":
             audit_system("tool_blocked", user.user,
                          f"tool={req.tool} stakeholder gọi tool",

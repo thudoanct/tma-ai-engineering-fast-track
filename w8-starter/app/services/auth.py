@@ -167,8 +167,18 @@ def check_credentials(users: dict[str, UserAccount], username: str,
 # --- Nạp tài khoản + bí mật ký từ môi trường ---
 
 def _is_production_like() -> bool:
-    return os.getenv("APP_ENV", "").strip().lower() in (
-        "staging", "production", "prod")
+    """Fail-closed: Railway/public deployment không được dùng demo auth.
+
+    Chỉ máy local không có dấu hiệu triển khai mới được dùng tài
+    khoản demo. Quên APP_ENV trên Railway vẫn bị chặn khởi động nếu
+    thiếu AUTH_USERS_JSON/JWT_SECRET.
+    """
+    if os.getenv("APP_ENV", "").strip().lower() in (
+            "staging", "production", "prod"):
+        return True
+    return any(os.getenv(name, "").strip() for name in (
+        "RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID",
+        "RAILWAY_SERVICE_ID", "RAILWAY_PUBLIC_DOMAIN"))
 
 
 def _parse_users(raw: dict, source: str) -> dict[str, UserAccount]:

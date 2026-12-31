@@ -256,5 +256,30 @@ check("sao lưu ngay và khôi phục thử vào kho tạm",
       s == 200 and s2 == 200 and r2.get("ok") is True,
       f"mã {s}/{s2}, counts {r.get('counts')}")
 
+# Bản demo chất lượng cao: F02 câu tự nhiên, quality center, readiness.
+s, r = call("POST", "/sprint/ask", {
+    "project_id": "ALPHA", "sprint_id": 12, "today": "2026-11-20",
+    "question": "Sprint 12 của ALPHA đang ổn không, "
+                "có việc nào trễ hạn hay bị kẹt không?"})
+check("F02 hỏi sprint tự nhiên có bằng chứng và trace tool chỉ đọc",
+      s == 200 and r.get("found") is True
+      and (r.get("evidence") or {}).get("summary", {}).get("total_issues") == 10
+      and (r.get("trace") or [])[-1].get("tool") == "get_sprint_issues",
+      f"mã {s}, intent {r.get('intent')}")
+s, r = call("POST", "/sprint/ask", {
+    "question": "BETA-105 đang ở trạng thái nào?"})
+check("F02 trái quyền BETA bị chặn trước Jira, có trace",
+      s == 200 and r.get("blocked") is True
+      and "BETA-105 đang" not in r.get("answer", ""), f"mã {s}")
+s, r = call("GET", "/quality")
+check("trung tâm chất lượng F01-F04, eval và demo checklist",
+      s == 200 and (r.get("evaluations") or {}).get("security", {}).get("label") == "10/10"
+      and len(r.get("course_coverage") or []) >= 7
+      and len(r.get("demo_checklist") or []) >= 8, f"mã {s}")
+s, r = call("GET", "/ready")
+check("sẵn sàng vận hành API/kho/Jira/tài liệu/triển khai/sao lưu",
+      s == 200 and (r.get("readiness") or {}).get("api") == "ok"
+      and "jira" in (r.get("readiness") or {}), f"mã {s}")
+
 print(f"\nTổng: {sum(results)}/{len(results)} PASS.")
 raise SystemExit(0 if all(results) else 1)

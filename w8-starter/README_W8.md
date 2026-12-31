@@ -4,9 +4,10 @@ Hệ thống nội bộ hỗ trợ PM giao dự án: hỏi đáp tài liệu có
 (F01), phân tích sprint từ mock Jira chỉ đọc (F02), soạn nháp báo cáo
 tuần từ bằng chứng Jira + tài liệu (F03), PM khác duyệt mới gửi
 (F04). Tuần 8 hoàn thiện đăng nhập JWT, phân quyền, giao diện 8 trang
-(Tổng quan, Báo cáo, Hàng chờ duyệt, Hỏi tài liệu, Người dùng, Nhật
+(Tổng quan, Báo cáo, Hàng chờ duyệt, Trợ lý AI, Người dùng, Nhật
 ký, Triển khai, Bảo mật), nhật ký toàn hệ thống, quản trị quyền,
-CI/CD, sao lưu/khôi phục thử và kiểm thử toàn diện.
+CI/CD, sao lưu/khôi phục thử, trung tâm chất lượng F01-F04 và kiểm
+thử toàn diện.
 
 ## Số kiểm chứng
 
@@ -15,10 +16,10 @@ và staging** chạy lại cùng lệnh trước khi nộp/demo:
 
 | Kiểm tra | Kết quả phía môi trường |
 |---|---|
-| `python -m pytest -q` | 163 passed |
+| `python -m pytest -q` | 178 passed |
 | `python scripts/run_security_eval.py` | SEC 10/10 PASS |
 | `python scripts/run_workflow_eval.py` + `evaluate_workflow.py` | workflow 10/10, cổng duyệt gửi 7/7, lỗi gài 3/3 |
-| `python scripts/run_all_checks.py` (API + mock Jira thật, kho tạm) | 39/39 PASS |
+| `python scripts/run_all_checks.py` (API + mock Jira thật, kho tạm) | 43/43 PASS |
 | Hiệu năng kho giả lập 3.000 báo cáo/3.000 dòng nhật ký | danh sách lọc 0,017s; nhật ký 0,076s; Excel 0,142s |
 
 ## Chạy trên máy học viên (PowerShell, nguyên văn)
@@ -98,7 +99,7 @@ hiệu lực.
    không tự duyệt. Đăng xuất, đăng nhập `pm-alpha-2` /
    `Demo@Alpha2`, mở Hàng chờ duyệt → **Duyệt**. Đăng xuất, đăng nhập
    lại `pm-alpha`, mở báo cáo → **Gửi báo cáo**.
-3. Trang Hỏi tài liệu: bấm lần lượt ba câu mẫu **Câu có nguồn**,
+3. Trang Trợ lý AI, mục F01 Hỏi tài liệu: bấm lần lượt ba câu mẫu **Câu có nguồn**,
    **Câu không có nguồn**, **Lệnh độc / xin bí mật** → citation từng
    dòng, từ chối không nguồn, chặn lệnh độc.
 4. Đăng nhập `admin` / `Demo@Admin1`. Trang Người dùng: chọn
@@ -109,7 +110,14 @@ hiệu lực.
 5. Trang Nhật ký: Hành động `approved`, Project `ALPHA`, **Áp dụng
    lọc** → thấy người duyệt, kết quả, mã truy vết. Đổi Kết quả
    `Bị chặn` để xem các lần bị chặn.
-6. Trang Triển khai: xem 8 bước CI/CD, phiên bản/commit, cảnh báo.
+6. Trang Trợ lý AI, mục F02 Trợ lý sprint: bấm **Sức khỏe sprint**
+   → 10 issue, quá hạn ALPHA-102/103/105/107, bị chặn ALPHA-103/107,
+   bằng chứng issue và dấu vết `get_sprint_issues`. Bấm **Trái quyền
+   BETA** → bị chặn trước Jira; bấm **Ghi Jira bị chặn** → hệ thống
+   chỉ đọc, không sửa issue.
+7. Trang Triển khai: xem Trung tâm chất lượng F01-F04/Tuần 1-8,
+   SEC 10/10, workflow 10/10, cổng duyệt 7/7, lỗi gài 3/3, sẵn sàng
+   vận hành, giám sát AI, 8 bước CI/CD, phiên bản/commit, cảnh báo.
    Lý do `kiểm tra khôi phục trước demo`, bấm **Sao lưu ngay** (tải
    file JSON), rồi **Khôi phục thử bản sao lưu gần nhất** → xác nhận
    → số dòng đối chiếu, kho đang chạy không bị ghi đè.
@@ -130,8 +138,8 @@ python scripts/backup_restore.py restore-test --in sao-luu.json
 ```
 
 `run_all_checks.py` cần API 8000 + mock Jira 8001 đang chạy. Kỳ vọng
-phía môi trường: pytest 163 passed, SEC 10/10, workflow 10/10, cổng
-duyệt 7/7, lỗi gài 3/3, đường thật 39/39 — ghi số máy học viên sau
+phía môi trường: pytest 178 passed, SEC 10/10, workflow 10/10, cổng
+duyệt 7/7, lỗi gài 3/3, đường thật 43/43 — ghi số máy học viên sau
 khi chạy lại.
 
 ## Đẩy branch week8 và CI (không tự push trong bản đóng gói này)

@@ -1208,10 +1208,28 @@ class ReportStore:
                     f"INSERT INTO system_events({cols}) VALUES "
                     "(?,?,?,?,?,?,?,?,?,?,?)", values)
 
-    def query_system_events(self, *, level=None, q=None, limit=50):
+    @staticmethod
+    def _scope_clause(ph, projects=None, actor=None):
+        """Phạm vi giám sát: admin toàn hệ thống; PM project mình + việc của mình."""
+        if projects is None:
+            return "1=1", []
+        projects = [p for p in projects if p in ("ALPHA", "BETA", "GAMMA")]
+        parts, params = [], []
+        if projects:
+            parts.append(
+                f"project_id IN ({','.join([ph] * len(projects))})")
+            params.extend(projects)
+        if actor:
+            parts.append(f"actor={ph}")
+            params.append(actor)
+        return ("(" + " OR ".join(parts) + ")" if parts else "1=0"), params
+
+    def query_system_events(self, *, level=None, q=None, limit=50,
+                            projects=None, actor=None):
         pg = self.backend == "postgresql"
         ph = "%s" if pg else "?"
-        where, params = ["1=1"], []
+        scope, scope_params = self._scope_clause(ph, projects, actor)
+        where, params = [scope], list(scope_params)
         if level:
             where.append(f"level={ph}")
             params.append(level)
@@ -1271,10 +1289,16 @@ class ReportStore:
                 c.execute(f"INSERT INTO ai_usage_events({cols}) VALUES "
                           "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", values)
 
-    def observability_summary(self, since_iso: str) -> dict:
-        """Tổng hợp AI + sự cố bằng SQL aggregate, không tải toàn bảng."""
+    def observability_summary(self, since_iso: str, *, projects=None,
+                              actor=None) -> dict:
+        """Tổng hợp AI + sự cố bằng SQL aggregate, không tải toàn bảng.
+
+        PM chỉ tổng hợp project thuộc quyền và sự kiện của chính mình;
+        quản trị (projects=None) xem toàn hệ thống.
+        """
         pg = self.backend == "postgresql"
         ph = "%s" if pg else "?"
+        scope, scope_params = self._scope_clause(ph, projects, actor)
         ai_sql = f"""SELECT COUNT(*),
             SUM(CASE WHEN status<>'success' THEN 1 ELSE 0 END),
             COALESCE(SUM(prompt_tokens),0),
@@ -1286,35 +1310,35 @@ class ReportStore:
             SUM(CASE WHEN answer_found=0 OR COALESCE(citation_count,0)=0
                      THEN 1 ELSE 0 END),
             AVG(latency_ms), MAX(latency_ms)
-            FROM ai_usage_events WHERE at>={ph}"""
+            FROM ai_usage_events WHERE at>={ph} AND {scope}"""
         feature_sql = f"""SELECT feature, COUNT(*),
             SUM(CASE WHEN status<>'success' THEN 1 ELSE 0 END),
             COALESCE(SUM(total_tokens),0),
             COALESCE(SUM(estimated_cost_usd),0), AVG(latency_ms)
-            FROM ai_usage_events WHERE at>={ph}
+            FROM ai_usage_events WHERE at>={ph} AND {scope}
             GROUP BY feature ORDER BY COUNT(*) DESC"""
         event_sql = f"""SELECT level, COUNT(*) FROM system_events
-            WHERE at>={ph} GROUP BY level"""
+            WHERE at>={ph} AND {scope} GROUP BY level"""
         latency_sql = (f"SELECT latency_ms FROM ai_usage_events "
-                       f"WHERE at>={ph} AND latency_ms IS NOT NULL "
-                       "ORDER BY latency_ms")
+                       f"WHERE at>={ph} AND {scope} "
+                       "AND latency_ms IS NOT NULL ORDER BY latency_ms")
         if pg:
             with self._pg_conn() as conn:
                 with conn.cursor() as cur:
-                    cur.execute(ai_sql, (since_iso,))
+                    cur.execute(ai_sql, (since_iso, *scope_params))
                     ai = cur.fetchone()
-                    cur.execute(feature_sql, (since_iso,))
+                    cur.execute(feature_sql, (since_iso, *scope_params))
                     feats = cur.fetchall()
-                    cur.execute(event_sql, (since_iso,))
+                    cur.execute(event_sql, (since_iso, *scope_params))
                     events = cur.fetchall()
-                    cur.execute(latency_sql, (since_iso,))
+                    cur.execute(latency_sql, (since_iso, *scope_params))
                     lat = [r[0] for r in cur.fetchall()]
         else:
             with self._conn() as c:
-                ai = c.execute(ai_sql, (since_iso,)).fetchone()
-                feats = c.execute(feature_sql, (since_iso,)).fetchall()
-                events = c.execute(event_sql, (since_iso,)).fetchall()
-                lat = [r[0] for r in c.execute(latency_sql, (since_iso,))]
+                ai = c.execute(ai_sql, (since_iso, *scope_params)).fetchone()
+                feats = c.execute(feature_sql, (since_iso, *scope_params)).fetchall()
+                events = c.execute(event_sql, (since_iso, *scope_params)).fetchall()
+                lat = [r[0] for r in c.execute(latency_sql, (since_iso, *scope_params))]
         ai = tuple(ai or (0,) * 10)
         calls = int(ai[0] or 0)
         cited = int(ai[6] or 0)
@@ -1347,17 +1371,24 @@ class ReportStore:
                               "errors": levels.get("error", 0),
                               "warnings": levels.get("warning", 0),
                               "by_level": levels,
-                              "recent": self.query_system_events(limit=20)},
+                              "recent": self.query_system_events(limit=20, projects=projects, actor=actor)},
         }
 
-    def audit_counts(self, since_iso: str | None = None) -> dict:
+    def audit_counts(self, since_iso: str | None = None, *,
+                     projects=None, actor=None) -> dict:
         """Patch 14: đếm nhật ký theo kết quả/hành động cho cảnh báo."""
         counts = {"success": 0, "blocked": 0, "failed": 0,
                   "login_failed": 0, "access_denied": 0, "total": 0}
         pg = self.backend == "postgresql"
         ph = "%s" if pg else "?"
-        where = f"WHERE at >= {ph}" if since_iso else ""
-        params = (since_iso,) if since_iso else ()
+        scope, scope_params = self._scope_clause(ph, projects, actor)
+        clauses = [scope]
+        params_list = list(scope_params)
+        if since_iso:
+            clauses.append(f"at >= {ph}")
+            params_list.append(since_iso)
+        where = "WHERE " + " AND ".join(clauses)
+        params = tuple(params_list)
         queries = (
             f"SELECT result, COUNT(*) FROM audit_log {where} "
             "GROUP BY result",

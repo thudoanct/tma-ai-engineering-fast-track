@@ -19,10 +19,20 @@ sao lưu/khôi phục thử, kiểm thử hiệu năng và khả năng truy cậ
 - **Bằng chứng:** năm mục báo cáo, panel Jira chỉ đọc + citation +
   phần thiếu, lỗi một phần vẫn ra nháp ghi rõ thiếu, kiểm tra dữ kiện
   mới/tạo lại chỉ khi nháp hoặc bị từ chối, từ chối bắt buộc lý do.
-- **Hỏi tài liệu + bảo mật AI:** citation từng dòng, lọc quyền trong
-  truy vấn nguồn, không nguồn từ chối, lệnh độc trong câu hỏi/tài
-  liệu bị loại/chặn, xin bí mật bị chặn, che bí mật/dữ liệu cá nhân,
-  tool Jira chỉ đọc.
+- **Hỏi tài liệu + bảo mật AI (F01):** citation từng dòng, lọc quyền
+  trong truy vấn nguồn, không nguồn từ chối, lệnh độc trong câu
+  hỏi/tài liệu bị loại/chặn, xin bí mật bị chặn, che bí mật/dữ liệu
+  cá nhân, tool Jira chỉ đọc.
+- **Trợ lý sprint (F02):** hỏi câu tự nhiên về sức khỏe sprint, việc
+  quá hạn/bị chặn, chi tiết issue và tải việc theo người; quyền lấy
+  từ phiên đăng nhập, code chặn trái quyền trước khi gọi Jira,
+  Python tính số, bằng chứng issue và dấu vết tool chỉ đọc hiện rõ;
+  yêu cầu ghi Jira/xin bí mật/lệnh độc bị chặn.
+- **Trung tâm chất lượng:** trang Triển khai gom bản đồ Tuần 1-8 vào
+  F01-F04, kết quả SEC/workflow/cổng duyệt/lỗi gài, sẵn sàng vận
+  hành API/kho/Jira/tài liệu/triển khai/sao lưu, giám sát AI và kịch
+  bản demo nguyên văn; PM chỉ xem số liệu project thuộc quyền, quản
+  trị xem toàn hệ thống.
 - **Đăng nhập/phân quyền:** mật khẩu băm PBKDF2, JWT 15 phút, mã làm
   mới 8 giờ xoay vòng lưu băm, thu hồi phiên ngay, khóa đăng nhập sai,
   người tạo không tự duyệt/từ chối, bên liên quan chỉ bản đã gửi.
@@ -58,9 +68,9 @@ sao lưu/khôi phục thử, kiểm thử hiệu năng và khả năng truy cậ
 
 ## Số kiểm chứng
 
-Phía môi trường làm việc: pytest **163 passed**; security eval
+Phía môi trường làm việc: pytest **178 passed**; security eval
 **10/10**; workflow **10/10**, cổng duyệt gửi **7/7**, lỗi gài
-**3/3**; kiểm tra đường thật API + mock Jira **39/39 PASS**; hiệu
+**3/3**; kiểm tra đường thật API + mock Jira **43/43 PASS**; hiệu
 năng kho giả lập 3.000 báo cáo: danh sách lọc 0,017s, nhật ký
 0,076s, Excel 0,142s.
 
@@ -77,8 +87,9 @@ này vì chưa chạy.
 Đăng nhập `pm-alpha`/`Demo@Alpha1` (demo local) → Báo cáo: ALPHA,
 Sprint 12, ngày 2026-11-20 → Tạo nháp → Trình duyệt → tự Duyệt bị
 khóa → đăng nhập `pm-alpha-2`/`Demo@Alpha2` duyệt ở Hàng chờ →
-`pm-alpha` gửi. Hỏi tài liệu bấm ba câu mẫu có nguồn/không nguồn/
-lệnh độc. Đăng nhập `admin`/`Demo@Admin1`: cấp thêm BETA cho
+`pm-alpha` gửi. Trợ lý AI: F01 bấm ba câu mẫu có nguồn/không
+nguồn/lệnh độc; F02 bấm Sức khỏe sprint, Trái quyền BETA và Ghi
+Jira bị chặn. Triển khai mở Trung tâm chất lượng và giám sát AI. Đăng nhập `admin`/`Demo@Admin1`: cấp thêm BETA cho
 `viewer-alpha` kèm lý do rồi đặt lại, xuất ma trận quyền; Nhật ký lọc
 hành động `approved`; Triển khai sao lưu ngay + khôi phục thử. Lệnh
 chạy/push/CI/deploy nguyên văn ở `README_W8.md`.

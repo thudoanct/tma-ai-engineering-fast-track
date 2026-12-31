@@ -149,7 +149,7 @@ def test_patch08_deployment_backup_restore_rollback(tmp_path, manifest):
                       headers=w7.VIEWER).status_code == 403
 
     steps = [{"key": key, "status": "success", "detail": "xong",
-              "log_url": "https://example.invalid/log"}
+              "log_url": "https://github.com/thudoanct/tma-ai-engineering-fast-track/actions"}
              for key in ("lint", "test", "eval", "secret_scan",
                          "dependency_scan", "build", "deploy", "health")]
     for commit, version in (("aaa111", "Tuần 8 bản trước"),
@@ -158,7 +158,7 @@ def test_patch08_deployment_backup_restore_rollback(tmp_path, manifest):
             "environment": "staging", "version": version,
             "commit_sha": commit, "branch": "week8",
             "status": "success", "detail": "CI xanh",
-            "log_url": "https://example.invalid/log", "steps": steps})
+            "log_url": "https://github.com/thudoanct/tma-ai-engineering-fast-track/actions", "steps": steps})
         assert r.status_code == 201, r.text
     body = client.get("/deployment", headers=admin).json()
     assert all(s["status"] == "success" for s in body["steps"])

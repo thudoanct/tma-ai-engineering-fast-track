@@ -7,7 +7,7 @@ Em trình bày bản Tuần 8 hoàn chỉnh của AI Delivery Assistant: F01 h�
 đáp tài liệu có trích dẫn, F02 phân tích sprint từ mock Jira chỉ đọc,
 F03 soạn nháp báo cáo tuần, F04 PM khác duyệt mới gửi. Demo chính bằng
 giao diện, PowerShell chỉ chạy test lấy số. Số phía môi trường là
-pytest 163 passed, bảo mật 10/10, kiểm tra đường thật 39/39; số máy
+pytest 178 passed, bảo mật 10/10, kiểm tra đường thật 43/43; số máy
 học viên và staging em ghi sau khi chạy lại.
 
 Trang 2 — Hệ thống làm gì cho PM
@@ -36,11 +36,13 @@ người tạo không tự duyệt. Đăng xuất, đăng nhập pm-alpha-2 duy�
 Hàng chờ, rồi pm-alpha gửi sau khi đã duyệt. Trước khi gửi, code kiểm
 lại fact và citation; gửi trước duyệt hoặc gửi lần hai đều bị chặn.
 
-Trang 6 — Hỏi tài liệu
-Ở trang Hỏi tài liệu em bấm ba câu mẫu: câu có nguồn trả lời từng
-dòng kèm citation; câu không có nguồn hệ thống từ chối thay vì đoán;
-câu lệnh độc xin bí mật bị chặn. Lọc project nằm trong truy vấn nguồn
-nên tài liệu project khác không vào kết quả.
+Trang 6 — Trợ lý AI F01 và F02
+Ở trang Trợ lý AI, F01 em bấm câu có nguồn để thấy trả lời từng dòng
+kèm citation, câu không nguồn hệ thống từ chối thay vì đoán. F02 em
+bấm Sức khỏe sprint: hệ thống đọc Jira chỉ đọc, Python tính 10 issue,
+quá hạn ALPHA-102, 103, 105, 107 và bị chặn ALPHA-103, 107, kèm bằng
+chứng issue và dấu vết tool. Bấm Trái quyền BETA thì code chặn trước
+khi gọi Jira; yêu cầu ghi Jira cũng bị chặn vì hệ thống chỉ đọc.
 
 Trang 7 — Đăng nhập và phân quyền
 Đăng nhập bằng người dùng/mật khẩu, JWT hết hạn 15 phút, mã làm mới
@@ -55,16 +57,17 @@ BETA, áp dụng ngay, rồi đặt lại theo cấu hình nền và xuất ma t
 quyền. Sang Nhật ký lọc hành động approved, project ALPHA: thấy người
 duyệt, kết quả và mã truy vết nối với log JSON đã che bí mật.
 
-Trang 9 — Triển khai và sao lưu
-Trang Triển khai hiện tám bước CI/CD từ lint, test, eval, quét bí mật
-và thư viện, đóng gói, deploy Railway đến kiểm tra sức khỏe, kèm phiên
-bản, commit và cảnh báo. Em bấm Sao lưu ngay để tải file JSON có mã
-kiểm tra, rồi Khôi phục thử vào kho tạm đếm đối chiếu mà không ghi đè
-kho đang chạy. Quay lại bản cũ phải xác nhận kèm lý do.
+Trang 9 — Trung tâm chất lượng, giám sát và triển khai
+Trang Triển khai mở đầu bằng Trung tâm chất lượng: bản đồ Tuần 1 đến
+8 vào F01-F04, kết quả bảo mật, workflow, cổng duyệt, lỗi gài và sẵn
+sàng vận hành. Giám sát AI hiện token, chi phí ước tính, tỉ lệ không
+citation, lỗi model, độ trễ và sự cố hệ thống nối mã truy vết; PM chỉ
+xem project thuộc quyền. Bên dưới là tám bước CI/CD, phiên bản,
+commit, cảnh báo, sao lưu và khôi phục thử vào kho tạm.
 
 Trang 10 — Kiểm chứng và giới hạn
-Số phía môi trường: pytest 163 passed, SEC 10/10, workflow 10/10, cổng
-duyệt 7/7, lỗi gài 3/3, đường thật 39/39; kho giả lập 3.000 bản lọc
+Số phía môi trường: pytest 178 passed, SEC 10/10, workflow 10/10, cổng
+duyệt 7/7, lỗi gài 3/3, đường thật 43/43; kho giả lập 3.000 bản lọc
 danh sách 0,017 giây. Em nói thẳng giới hạn: gửi mô phỏng, mock Jira
-chỉ đọc, chưa SSO/MFA/email thật; số máy học viên, CI và staging ghi
+chỉ đọc; MFA/SSO cơ bản khi cấu hình, chưa email/cảnh báo ngoài thật; chi phí AI là ước tính; số máy học viên, CI và staging ghi
 sau khi đẩy branch week8 và chạy lại.

@@ -17,7 +17,15 @@ luận/file sao lưu.
   hạn. Đăng nhập sai 5 lần khóa tạm 5 phút (429 + Retry-After).
 - Staging bắt buộc `APP_ENV=staging` + `AUTH_USERS_JSON` +
   `JWT_SECRET`; thiếu là không khởi động, tài khoản/bí mật demo không
-  dùng được khi đã cấu hình.
+  dùng được khi đã cấu hình. Dấu hiệu Railway cũng kích hoạt chế độ
+  fail-closed này kể cả khi quên `APP_ENV`.
+- Header an toàn trình duyệt (chống nhúng khung, nosniff, referrer,
+  quyền thiết bị, CSP cơ bản, HSTS trên staging), tài liệu API tắt
+  trên staging, giới hạn kích thước yêu cầu và giới hạn thao tác
+  quá nhanh cho hỏi tài liệu/hỏi sprint/tool/tạo báo cáo (429 +
+  Retry-After). Link log triển khai chỉ nhận HTTPS GitHub/Railway,
+  chặn `javascript:`/`data:`; mã ghi triển khai so sánh hằng thời
+  gian và phải đủ dài.
 
 ## Phân quyền
 
@@ -99,7 +107,7 @@ luận/file sao lưu.
 ## Kiểm chứng bảo mật
 
 Phía môi trường: security eval SEC-01..SEC-10 **10/10 PASS**, pytest
-**163 passed** (gồm trái quyền, tự duyệt, phiên hết hạn/thu hồi, xuất
+**178 passed** (gồm trái quyền, tự duyệt, phiên hết hạn/thu hồi, xuất
 chéo project, tool ghi Jira, lệnh độc, xin bí mật, khóa tài khoản,
 nhật ký/log che bí mật). Chờ chạy lại trên máy học viên và staging;
 số staging/CI ghi sau khi đẩy branch `week8`.

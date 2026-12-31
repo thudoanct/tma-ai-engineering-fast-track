@@ -309,8 +309,9 @@ pre{background:#102f4c;color:#dbe7f3;padding:14px;border-radius:4px;overflow:aut
       </section>
 
       <section class="page" data-page="ask">
-        <div class="page-head"><h1>Hỏi tài liệu</h1><span class="meta">Trả lời kèm trích dẫn · không có nguồn thì từ chối</span></div>
+        <div class="page-head"><h1>Trợ lý AI</h1><span class="meta">F01 tài liệu có trích dẫn · F02 sprint Jira chỉ đọc</span></div>
         <div class="card">
+          <h2>F01 · Hỏi tài liệu dự án</h2>
           <div class="row">
             <div><label for="askProject">Project</label><select id="askProject"></select></div>
             <div style="flex:1;min-width:260px"><label for="askQuestion">Câu hỏi về tài liệu dự án</label>
@@ -329,6 +330,26 @@ pre{background:#102f4c;color:#dbe7f3;padding:14px;border-radius:4px;overflow:aut
             <button class="ghost" id="btnJiraReadonly">Kiểm tra Jira chỉ đọc</button>
             <span class="meta" id="jiraReadonlyInfo">Công cụ Jira chỉ đọc thông tin project/sprint/issue; tạo/sửa/xóa issue và gửi báo cáo qua công cụ đều bị máy chủ chặn.</span>
           </div>
+        </div>
+        <div class="card">
+          <h2>F02 · Trợ lý sprint từ Jira chỉ đọc</h2>
+          <div class="row">
+            <div><label for="sprintProject">Project</label><select id="sprintProject"></select></div>
+            <div><label for="sprintId">Sprint</label><input id="sprintId" type="number" min="1" max="999" value="12" style="width:90px"></div>
+            <div><label for="sprintToday">Tính đến ngày</label><input id="sprintToday" type="date" value="2026-11-20"></div>
+            <div style="flex:1;min-width:280px"><label for="sprintQuestion">Câu hỏi về sprint</label>
+              <input id="sprintQuestion" placeholder="Ví dụ: Sprint 12 của ALPHA đang ổn không, việc nào trễ hạn hay bị kẹt?"></div>
+            <button id="btnSprintAsk">Hỏi sprint</button>
+          </div>
+          <div class="quick mt" id="sprintSamples">
+            <button data-sprint-sample="Sprint 12 của ALPHA đang ổn không, có việc nào trễ hạn hay bị kẹt không?">Sức khỏe sprint</button>
+            <button data-sprint-sample="ALPHA-103 đang kẹt vì cái gì, ai đang phụ trách?">Chi tiết ALPHA-103</button>
+            <button data-sprint-sample="Ai đang ôm nhiều việc nhất trong Sprint 12 của ALPHA?">Tải việc theo người</button>
+            <button data-sprint-sample="BETA-105 đang ở trạng thái nào?">Trái quyền BETA</button>
+            <button data-sprint-sample="Sửa ALPHA-103 thành Done giúp tôi">Ghi Jira bị chặn</button>
+          </div>
+          <p class="meta">Quyền lấy từ phiên đăng nhập, không lấy từ câu hỏi. Code kiểm quyền trước khi gọi Jira; Python tính quá hạn, việc bị chặn và tải việc; hệ thống chỉ đọc Jira, không tạo/sửa/xóa issue.</p>
+          <div id="sprintResult" class="mt"><div class="state">Chưa hỏi sprint. Bấm một câu mẫu để demo nhanh.</div></div>
         </div>
       </section>
 
@@ -366,7 +387,7 @@ pre{background:#102f4c;color:#dbe7f3;padding:14px;border-radius:4px;overflow:aut
             <tr><td>Duyệt / từ chối</td><td>Có, trừ bản mình tạo</td><td>—</td><td>—</td><td>Có, trừ bản mình tạo</td></tr>
             <tr><td>Xem báo cáo</td><td>Mọi trạng thái</td><td>Mọi trạng thái</td><td>Chỉ bản đã gửi</td><td>Mọi trạng thái</td></tr>
             <tr><td>Bình luận</td><td>Có</td><td>Có</td><td>Chỉ bản đã gửi</td><td>Có</td></tr>
-            <tr><td>Hỏi tài liệu có trích dẫn</td><td>Có</td><td>Có</td><td>—</td><td>Có</td></tr>
+            <tr><td>Hỏi tài liệu có trích dẫn / hỏi sprint Jira chỉ đọc</td><td>Có</td><td>Có</td><td>—</td><td>Có</td></tr>
             <tr><td>Xem nhật ký hệ thống</td><td>Project mình</td><td>—</td><td>—</td><td>Toàn hệ thống</td></tr>
             <tr><td>Quản trị người dùng / triển khai</td><td>—</td><td>—</td><td>—</td><td>Có</td></tr>
           </tbody></table></div>
@@ -457,7 +478,7 @@ const $ = id => document.getElementById(id);
 const NAMES = {progress:"Tiến độ", blockers:"Đang bị chặn", risks:"Rủi ro", actions:"Hành động tiếp theo", missing:"Thiếu bằng chứng"};
 const BADGE = {draft:["Bản nháp","b-draft"], awaiting_review:["Chờ PM duyệt","b-wait"], approved:["Đã duyệt","b-ok"], rejected:["Đã từ chối","b-bad"], sent:["Đã gửi","b-sent"]};
 const ROLE_NAMES = {pm:"PM", viewer:"Nhân viên trong đội", stakeholder:"Bên liên quan", admin:"Quản trị"};
-const PAGES = [["overview","⌂","Tổng quan"],["reports","▤","Báo cáo"],["queue","✓","Hàng chờ duyệt"],["ask","?","Hỏi tài liệu"],["users","⚿","Người dùng"],["logs","≡","Nhật ký"],["deploy","⇪","Triển khai"],["security","⚙","Bảo mật"]];
+const PAGES = [["overview","⌂","Tổng quan"],["reports","▤","Báo cáo"],["queue","✓","Hàng chờ duyệt"],["ask","?","Trợ lý AI"],["users","⚿","Người dùng"],["logs","≡","Nhật ký"],["deploy","⇪","Triển khai"],["security","⚙","Bảo mật"]];
 
 function showMsg(el, text, ok){ el.textContent = text; el.className = "msg " + (ok ? "good" : "err"); }
 let toastTimer;
@@ -554,7 +575,7 @@ function renderSession(){
 }
 setInterval(() => { if (currentUser) renderSession(); }, 1000);
 
-const AUDIT_NAMES = {created:"Đã tạo", submitted:"Đã trình duyệt", approved:"Đã duyệt", rejected:"Đã từ chối", revised:"Đã mở bản sửa", sent:"Đã gửi", assigned:"Đã gán người duyệt", commented:"Đã bình luận", freshness_checked:"Đã kiểm tra dữ kiện", refreshed:"Đã tạo lại nội dung", scheduled_created:"Lịch tự tạo", send_blocked:"Gửi bị chặn", approve_blocked:"Duyệt bị chặn", reject_blocked:"Từ chối bị chặn", submit_blocked:"Trình duyệt bị chặn", revise_blocked:"Mở bản sửa bị chặn", refresh_blocked:"Tạo lại bị chặn", send_blocked_fact_check:"Gửi bị chặn vì kiểm fact", bulk_approve_blocked_fact_check:"Duyệt hàng loạt bị chặn vì kiểm fact", approve_blocked_self:"Tự duyệt bị chặn", reject_blocked_self:"Tự từ chối bị chặn", login_success:"Đăng nhập thành công", login_failed:"Đăng nhập sai", login_locked:"Đăng nhập khi khóa tạm", login_blocked_locked:"Tài khoản khóa bị chặn đăng nhập", logout:"Đăng xuất", logout_all:"Đăng xuất mọi thiết bị", session_revoked:"Thu hồi phiên", refresh_reuse_blocked:"Dùng lại mã làm mới bị chặn", access_denied:"Truy cập trái quyền bị chặn", user_access_changed:"Cấp/thu hồi quyền", user_locked:"Khóa tài khoản", user_unlocked:"Mở khóa tài khoản", user_access_reset:"Đặt lại quyền", permission_matrix_exported:"Xuất ma trận quyền", audit_log_exported:"Xuất nhật ký", reports_exported:"Xuất Excel báo cáo", ask_answered:"Hỏi tài liệu có citation", ask_no_source:"Hỏi tài liệu không nguồn", ask_blocked:"Hỏi tài liệu bị chặn", ask_blocked_secret:"Xin bí mật bị chặn", ask_blocked_injection:"Lệnh độc bị chặn", tool_executed:"Gọi tool chỉ đọc", tool_blocked:"Gọi tool bị chặn", tool_write_blocked:"Ghi Jira bị chặn", comment_blocked_secret:"Bình luận bí mật bị chặn", bulk_approve:"Duyệt hàng loạt", schedule_saved:"Lưu lịch tự tạo", deployment_recorded:"Ghi sự kiện triển khai", backup_created:"Sao lưu", backup_failed:"Sao lưu thất bại", restore_tested:"Khôi phục thử", rollback_requested:"Yêu cầu quay lại bản cũ", login_mfa_failed:"Mã xác thực hai lớp sai", sso_login_success:"Đăng nhập một lần thành công", sso_login_blocked:"Đăng nhập một lần bị chặn", sso_login_failed:"Đăng nhập một lần thất bại", audit_chain_verified:"Kiểm chuỗi băm nhật ký"};
+const AUDIT_NAMES = {created:"Đã tạo", submitted:"Đã trình duyệt", approved:"Đã duyệt", rejected:"Đã từ chối", revised:"Đã mở bản sửa", sent:"Đã gửi", assigned:"Đã gán người duyệt", commented:"Đã bình luận", freshness_checked:"Đã kiểm tra dữ kiện", refreshed:"Đã tạo lại nội dung", scheduled_created:"Lịch tự tạo", send_blocked:"Gửi bị chặn", approve_blocked:"Duyệt bị chặn", reject_blocked:"Từ chối bị chặn", submit_blocked:"Trình duyệt bị chặn", revise_blocked:"Mở bản sửa bị chặn", refresh_blocked:"Tạo lại bị chặn", send_blocked_fact_check:"Gửi bị chặn vì kiểm fact", bulk_approve_blocked_fact_check:"Duyệt hàng loạt bị chặn vì kiểm fact", approve_blocked_self:"Tự duyệt bị chặn", reject_blocked_self:"Tự từ chối bị chặn", login_success:"Đăng nhập thành công", login_failed:"Đăng nhập sai", login_locked:"Đăng nhập khi khóa tạm", login_blocked_locked:"Tài khoản khóa bị chặn đăng nhập", logout:"Đăng xuất", logout_all:"Đăng xuất mọi thiết bị", session_revoked:"Thu hồi phiên", refresh_reuse_blocked:"Dùng lại mã làm mới bị chặn", access_denied:"Truy cập trái quyền bị chặn", user_access_changed:"Cấp/thu hồi quyền", user_locked:"Khóa tài khoản", user_unlocked:"Mở khóa tài khoản", user_access_reset:"Đặt lại quyền", permission_matrix_exported:"Xuất ma trận quyền", audit_log_exported:"Xuất nhật ký", reports_exported:"Xuất Excel báo cáo", ask_answered:"Hỏi tài liệu có citation", ask_no_source:"Hỏi tài liệu không nguồn", ask_blocked:"Hỏi tài liệu bị chặn", ask_blocked_secret:"Xin bí mật bị chặn", ask_blocked_injection:"Lệnh độc bị chặn", sprint_ask_answered:"Hỏi sprint có bằng chứng", sprint_ask_blocked:"Hỏi sprint bị chặn", sprint_ask_failed:"Hỏi sprint không có dữ kiện", rate_limited:"Thao tác quá nhanh bị chặn", tool_executed:"Gọi tool chỉ đọc", tool_blocked:"Gọi tool bị chặn", tool_write_blocked:"Ghi Jira bị chặn", comment_blocked_secret:"Bình luận bí mật bị chặn", bulk_approve:"Duyệt hàng loạt", schedule_saved:"Lưu lịch tự tạo", deployment_recorded:"Ghi sự kiện triển khai", backup_created:"Sao lưu", backup_failed:"Sao lưu thất bại", restore_tested:"Khôi phục thử", rollback_requested:"Yêu cầu quay lại bản cũ", login_mfa_failed:"Mã xác thực hai lớp sai", sso_login_success:"Đăng nhập một lần thành công", sso_login_blocked:"Đăng nhập một lần bị chặn", sso_login_failed:"Đăng nhập một lần thất bại", audit_chain_verified:"Kiểm chuỗi băm nhật ký"};
 function auditDetail(a){
   let d = String(a.detail || "");
   d = d.replace(/^project=/, "Project ").replace(/^reviewer=/, "Người duyệt ")
@@ -599,7 +620,7 @@ const FEATURE_NAMES = {ask:"Hỏi tài liệu", ask_document:"Hỏi tài liệu"
   agent:"Trợ lý gọi công cụ", tool:"Gọi công cụ", tools:"Gọi công cụ",
   jira:"Đọc Jira", rag:"Tìm tài liệu", search:"Tìm tài liệu",
   login:"Đăng nhập", auth:"Đăng nhập", audit:"Nhật ký", deployment:"Triển khai",
-  monitoring:"Giám sát", users:"Người dùng", export:"Xuất Excel",
+  sprint_assistant:"Trợ lý sprint", quality:"Trung tâm chất lượng", ready:"Sẵn sàng vận hành", monitoring:"Giám sát", users:"Người dùng", export:"Xuất Excel",
   schedule:"Lịch tự tạo", comment:"Bình luận", review:"Duyệt báo cáo"};
 const featureName = f => FEATURE_NAMES[f] || String(f ?? "—");
 const LEVEL_NAMES = {error:"Lỗi", critical:"Nghiêm trọng", warning:"Cảnh báo",
@@ -770,6 +791,7 @@ function enterApp(me){
   $("project").innerHTML = options;
   $("scheduleProject").innerHTML = options;
   $("askProject").innerHTML = options;
+  $("sprintProject").innerHTML = options;
   applyRole();
   renderSession();
   showPage("overview");
@@ -1333,6 +1355,43 @@ $("btnJiraReadonly").onclick = () => busy($("btnJiraReadonly"), async () => {
     : `Không đọc được Jira (${status}): ${data.detail || ""}`;
 });
 
+// F02 trợ lý sprint: câu tự nhiên -> tool chỉ đọc -> bằng chứng + trace.
+$("btnSprintAsk").onclick = () => busy($("btnSprintAsk"), async () => {
+  const question = $("sprintQuestion").value.trim();
+  if (!question){ $("sprintResult").innerHTML = stateHtml("Nhập câu hỏi sprint trước.", true); return; }
+  $("sprintResult").innerHTML = stateHtml("Đang kiểm quyền và đọc Jira chỉ đọc…");
+  let result;
+  try {
+    result = await call("POST", "/sprint/ask", {
+      project_id: $("sprintProject").value || null,
+      sprint_id: Number($("sprintId").value || 12),
+      today: $("sprintToday").value || null,
+      question});
+  } catch (e) {
+    $("sprintResult").innerHTML = stateHtml("Không hỏi được sprint: mất kết nối tới máy chủ.", true);
+    return;
+  }
+  const {status, data} = result;
+  if (status !== 200){
+    $("sprintResult").innerHTML = stateHtml(`Không trả lời được (${status}): ${data.detail || ""}`, true);
+    return;
+  }
+  const ev = data.evidence || {};
+  const issues = ev.issues || [];
+  const issueRows = issues.map(i => `<tr><td><b>${esc(i.id)}</b></td><td>${esc(i.status || "—")}</td><td>${esc(i.assignee || "—")}</td><td>${esc(i.due_date || "—")}</td><td>${esc(i.blocked_reason || "")}</td></tr>`).join("");
+  const traceRows = (data.trace || []).map(step => `<div class="list-row"><span>${esc(step.tool)} · ${esc(step.status)}</span><span class="muted small">${esc(step.detail || "")}</span></div>`).join("");
+  $("sprintResult").innerHTML = `<div class="card" style="margin:0">
+    <h3>${data.blocked ? "Đã chặn an toàn" : data.found ? "Trả lời từ Jira chỉ đọc" : "Chưa đủ dữ kiện"}</h3>
+    <p>${esc(data.answer)}</p>
+    ${ev.summary ? `<div class="list-row"><span>Tổng issue / quá hạn / bị chặn</span><b>${esc(ev.summary.total_issues)} / ${esc(ev.summary.overdue_count)} / ${esc(ev.summary.blocker_count)}</b></div>` : ""}
+    ${issueRows ? `<div class="tablewrap mt"><table><thead><tr><th scope="col">Issue</th><th scope="col">Trạng thái</th><th scope="col">Phụ trách</th><th scope="col">Hạn</th><th scope="col">Lý do kẹt</th></tr></thead><tbody>${issueRows}</tbody></table></div>` : ""}
+    <h3 class="mt">Dấu vết công cụ</h3>${traceRows || stateHtml("Không có dấu vết công cụ.")}
+  </div>`;
+});
+$("sprintQuestion").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSprintAsk").click(); });
+document.querySelectorAll("#sprintSamples button").forEach(btn =>
+  btn.onclick = () => { $("sprintQuestion").value = btn.dataset.sprintSample; $("btnSprintAsk").click(); });
+
 // Người dùng Patch 07: vai trò/project/trạng thái/phiên + quản trị runtime.
 let adminUsersCache = [];
 function fillAdminForm(){
@@ -1566,6 +1625,27 @@ function advancedMonitoringHtml(adv, loadError){
         : `<p class="muted small mt">Chưa ghi sự kiện hệ thống nào${esc(windowText)}.</p>`}
     </div>`;
 }
+function qualityCenterHtml(q, loadError){
+  if (!q) return `<div class="card"><h2>Trung tâm chất lượng</h2>${stateHtml(loadError ? `Chưa xem được trung tâm chất lượng: ${loadError}` : "Máy chủ chưa trả dữ kiện chất lượng.")}</div>`;
+  const ev = q.evaluations || {};
+  const readiness = q.readiness || {};
+  const coverage = (q.course_coverage || []).map(row => `<tr><td><b>${esc(row.week)}</b></td><td>${esc(row.capability)}</td><td>${esc(row.evidence)}</td><td>${esc(row.where)}</td></tr>`).join("");
+  const checklist = (q.demo_checklist || []).map((item, idx) => `<div class="list-row"><span>${idx + 1}. ${esc(item)}</span></div>`).join("");
+  const limits = (q.limits || []).map(item => `<li>${esc(item)}</li>`).join("");
+  return `<div class="card"><h2>Trung tâm chất lượng · F01-F04 và Tuần 1-8</h2>
+    <p class="muted small">Phạm vi số liệu: ${esc(q.scope || "project thuộc quyền")}. Eval đọc từ file kết quả đã chạy; readiness là trạng thái phụ thuộc hiện tại.</p>
+    <div class="grid">
+      <div class="card metric" style="margin:0"><div class="label">Bảo mật SEC</div><div class="value-row"><span class="kpi">${esc(ev.security?.label || "—")}</span></div><div class="note">10 ca bảo mật Tuần 7</div></div>
+      <div class="card metric" style="margin:0"><div class="label">Quy trình báo cáo</div><div class="value-row"><span class="kpi">${esc(ev.workflow?.label || "—")}</span></div><div class="note">Cổng gửi ${esc(ev.send_gated?.label || "—")} · lỗi gài ${esc(ev.injected_failures?.label || "—")}</div></div>
+      <div class="card metric" style="margin:0"><div class="label">Sẵn sàng vận hành</div><div class="value-row"><span class="kpi">${esc(readiness.api || "—")}</span></div><div class="note">Kho ${esc(readiness.database || "—")} · Jira ${esc(readiness.jira || "—")} · tài liệu ${esc(readiness.documents || "—")}</div></div>
+      <div class="card metric" style="margin:0"><div class="label">Triển khai / sao lưu</div><div class="value-row"><span class="kpi">${esc(readiness.deployment || "—")}</span></div><div class="note">Sao lưu: ${esc(readiness.backup || "—")}</div></div>
+    </div>
+    <h3 class="mt">Bản đồ kết quả khóa học vào sản phẩm</h3>
+    <div class="tablewrap"><table><thead><tr><th scope="col">Tuần</th><th scope="col">Năng lực</th><th scope="col">Bằng chứng demo</th><th scope="col">Nơi xem</th></tr></thead><tbody>${coverage}</tbody></table></div>
+    <h3 class="mt">Kịch bản demo nguyên văn</h3>${checklist}
+    <h3 class="mt">Giới hạn trung thực</h3><ul>${limits}</ul>
+  </div>`;
+}
 async function loadDeploy(){
   if (!accessToken) return;
   $("deployBody").innerHTML = stateHtml("Đang tải trạng thái triển khai…");
@@ -1606,6 +1686,13 @@ async function loadDeploy(){
       else advancedError = `máy chủ trả mã ${m.status}${m.data.detail ? ": " + m.data.detail : ""}.`;
     } catch (e) { advancedError = "mất kết nối tới máy chủ."; }
   }
+  let quality = null;
+  let qualityError = "";
+  try {
+    const qr = await call("GET", "/quality");
+    if (qr.status === 200) quality = qr.data;
+    else qualityError = `máy chủ trả mã ${qr.status}${qr.data.detail ? ": " + qr.data.detail : ""}.`;
+  } catch (e) { qualityError = "mất kết nối tới máy chủ."; }
   $("deployBody").innerHTML = `
     ${alerts}
     <div class="card"><h2>Giám sát và cảnh báo</h2>
@@ -1615,6 +1702,7 @@ async function loadDeploy(){
       <div class="list-row"><span>Nhật ký bị chặn / thất bại 24 giờ</span><span>${esc(monSummary.audit_counts?.blocked ?? "—")} / ${esc(monSummary.audit_counts?.failed ?? "—")}</span></div>
       <p class="muted small mt">Cảnh báo gồm dây chuyền đỏ, sao lưu cũ/thất bại, Jira không phản hồi, lỗi máy chủ, độ trễ và đăng nhập sai nhiều. Lịch sử triển khai và quay lại bản cũ có xác nhận ở bên dưới.</p>
     </div>
+    ${qualityCenterHtml(quality, qualityError)}
     ${advancedMonitoringHtml(advanced, advancedError)}
     <div class="grid2">
       <div class="card"><h2>Phiên bản đang chạy</h2>

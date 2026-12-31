@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -55,6 +56,15 @@ class ReviseRequest(StrictModel):
 
 class AskRequest(StrictModel):
     project_id: ProjectId
+    question: str = Field(min_length=1, max_length=2000)
+
+
+class SprintAskRequest(StrictModel):
+    """F02: project mặc định chỉ là gợi ý; quyền lấy từ phiên đăng nhập."""
+
+    project_id: ProjectId | None = None
+    sprint_id: int = Field(default=12, ge=1, le=999)
+    today: date | None = None
     question: str = Field(min_length=1, max_length=2000)
 
 
@@ -139,6 +149,21 @@ class UserLockRequest(StrictModel):
         return value
 
 
+def safe_log_url(value: str) -> str:
+    """Chỉ nhận link HTTPS CI/Railway; chặn javascript:/data: khi bấm."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").lower()
+    allowed = host in ("github.com", "railway.app") or host.endswith(
+        (".github.com", ".railway.app", ".up.railway.app"))
+    if parsed.scheme != "https" or not allowed:
+        raise ValueError(
+            "Link log chỉ nhận HTTPS của GitHub/Railway")
+    return text
+
+
 class DeploymentEventRequest(StrictModel):
     """Patch 08: ghi một lượt triển khai (CI hoặc quản trị ghi tay)."""
 
@@ -150,6 +175,24 @@ class DeploymentEventRequest(StrictModel):
     detail: str = Field(default="", max_length=1000)
     log_url: str = Field(default="", max_length=500)
     steps: list[dict] = Field(default_factory=list, max_length=30)
+
+    @field_validator("log_url")
+    @classmethod
+    def _safe_log_url(cls, value: str) -> str:
+        return safe_log_url(value)
+
+    @field_validator("steps")
+    @classmethod
+    def _safe_step_log_urls(cls, value: list[dict]) -> list[dict]:
+        cleaned = []
+        for step in value:
+            if not isinstance(step, dict):
+                raise ValueError("Mỗi bước triển khai phải là object")
+            item = dict(step)
+            if item.get("log_url"):
+                item["log_url"] = safe_log_url(str(item["log_url"])[:500])
+            cleaned.append(item)
+        return cleaned
 
 
 class ConfirmActionRequest(StrictModel):
