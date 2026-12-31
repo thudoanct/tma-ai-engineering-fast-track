@@ -24,6 +24,8 @@ class StrictModel(BaseModel):
 class LoginRequest(StrictModel):
     username: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{1,63}$")
     password: str = Field(min_length=1, max_length=200)
+    # Patch 11: mã TOTP 6 số khi tài khoản bật MFA; để trống nếu chưa bật.
+    mfa_code: str | None = Field(default=None, pattern=r"^\d{6}$")
 
 
 class RefreshRequest(StrictModel):

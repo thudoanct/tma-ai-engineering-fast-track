@@ -55,7 +55,7 @@ def test_login_success_jwt_shape_and_me_session(tmp_path, manifest):
     assert body["access_token"].count(".") == 2  # JWT header.payload.ký
     assert body["refresh_token"] and body["refresh_expires_at"]
     assert body["user"] == {"user": "pm-alpha", "role": "pm",
-                            "projects": ["ALPHA"]}
+                            "projects": ["ALPHA"], "mfa_enabled": False}
     headers = {"Authorization": f"Bearer {body['access_token']}"}
     me = client.get("/me", headers=headers).json()
     assert me["user"] == "pm-alpha" and me["session_id"]
@@ -204,7 +204,8 @@ def test_password_hash_roundtrip_and_env_users_override_demo(
         "username": "pm-alpha", "password": "mat-khau-staging-rieng"})
     assert r.status_code == 200
     config = client.get("/auth/config").json()
-    assert config == {"demo_mode": False, "demo_accounts": []}
+    assert config == {"demo_mode": False, "demo_accounts": [],
+                      "sso_enabled": False, "mfa_supported": True}
 
 
 def test_staging_without_env_secrets_refuses_demo(monkeypatch):

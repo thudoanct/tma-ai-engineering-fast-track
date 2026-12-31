@@ -33,6 +33,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from app.services.analysis import summarize_sprint
+from app.services.crypto_audit import (
+    GENESIS_HASH,
+    compute_entry_hash,
+    decrypt_text,
+    encrypt_text,
+    verify_audit_chain_detailed,
+)
 from app.services.docs_evidence import gather_docs_with_status
 from app.services.jira_client import JiraAccessDenied, JiraNotFound, JiraUnavailable
 from app.services.security import redact, sanitize_untrusted_text, verify_report_facts
@@ -176,6 +183,27 @@ class ReportStore:
                         status TEXT, detail TEXT, log_url TEXT,
                         steps TEXT, created_at TEXT, finished_at TEXT)"""
                 )
+                # Patch 11+12: chống phát lại mã MFA; nhật ký chỉ ghi
+                # thêm bằng chuỗi băm + trigger chặn sửa/xóa.
+                c.execute(
+                    """CREATE TABLE IF NOT EXISTS auth_mfa_counters(
+                        username TEXT PRIMARY KEY,
+                        last_counter INTEGER, updated_at TEXT)""")
+                audit_cols = {row[1] for row in c.execute(
+                    "PRAGMA table_info(audit_log)")}
+                for col in ("prev_hash", "entry_hash"):
+                    if col not in audit_cols:
+                        c.execute(
+                            f"ALTER TABLE audit_log ADD COLUMN {col} TEXT")
+                for stmt in (
+                    "CREATE TRIGGER IF NOT EXISTS audit_log_no_update "
+                    "BEFORE UPDATE ON audit_log BEGIN "
+                    "SELECT RAISE(ABORT, 'audit_log chi ghi them'); END",
+                    "CREATE TRIGGER IF NOT EXISTS audit_log_no_delete "
+                    "BEFORE DELETE ON audit_log BEGIN "
+                    "SELECT RAISE(ABORT, 'audit_log chi ghi them'); END",
+                ):
+                    c.execute(stmt)
 
     # --- kết nối ---
     def _conn(self):
@@ -299,6 +327,35 @@ class ReportStore:
                                 log_url TEXT, steps TEXT,
                                 created_at TEXT, finished_at TEXT)"""
                         )
+                        cur.execute(
+                            """CREATE TABLE IF NOT EXISTS
+                            auth_mfa_counters(
+                                username TEXT PRIMARY KEY,
+                                last_counter BIGINT, updated_at TEXT)""")
+                        for col in ("prev_hash", "entry_hash"):
+                            cur.execute(
+                                "ALTER TABLE audit_log ADD COLUMN "
+                                f"IF NOT EXISTS {col} TEXT")
+                        cur.execute(
+                            """CREATE OR REPLACE FUNCTION
+                            audit_log_append_only() RETURNS trigger AS $$
+                            BEGIN
+                              RAISE EXCEPTION 'audit_log chi ghi them';
+                            END; $$ LANGUAGE plpgsql""")
+                        cur.execute(
+                            "DROP TRIGGER IF EXISTS audit_log_no_update "
+                            "ON audit_log")
+                        cur.execute(
+                            "DROP TRIGGER IF EXISTS audit_log_no_delete "
+                            "ON audit_log")
+                        cur.execute(
+                            "CREATE TRIGGER audit_log_no_update BEFORE "
+                            "UPDATE ON audit_log FOR EACH ROW EXECUTE "
+                            "FUNCTION audit_log_append_only()")
+                        cur.execute(
+                            "CREATE TRIGGER audit_log_no_delete BEFORE "
+                            "DELETE ON audit_log FOR EACH ROW EXECUTE "
+                            "FUNCTION audit_log_append_only()")
                     conn.commit()
                 return
             except Exception as exc:  # db chưa lên: chờ rồi thử lại
@@ -628,13 +685,19 @@ class ReportStore:
                     body: str) -> dict:
         comment = {"report_id": report_id, "author": author, "role": role,
                    "body": redact(body), "at": _now()}
+        # Patch 12: có DATA_ENCRYPTION_KEY thì bình luận lưu dạng
+        # AES-GCM gắn với báo cáo; chưa đặt khóa giữ tương thích cũ.
+        stored_body = comment["body"]
+        if os.getenv("DATA_ENCRYPTION_KEY", "").strip():
+            stored_body = encrypt_text(
+                stored_body, associated_data=f"comment:{report_id}")
         if self.backend == "postgresql":
             with self._pg_conn() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         "INSERT INTO report_comments(report_id, author, role, "
                         "body, at) VALUES (%s,%s,%s,%s,%s) RETURNING id",
-                        (report_id, author, role, comment["body"], comment["at"]))
+                        (report_id, author, role, stored_body, comment["at"]))
                     comment["id"] = cur.fetchone()[0]
                 conn.commit()
             return comment
@@ -642,7 +705,7 @@ class ReportStore:
             cur = c.execute(
                 "INSERT INTO report_comments(report_id, author, role, body, at) "
                 "VALUES (?,?,?,?,?)",
-                (report_id, author, role, comment["body"], comment["at"]))
+                (report_id, author, role, stored_body, comment["at"]))
             comment["id"] = cur.lastrowid
         return comment
 
@@ -656,13 +719,20 @@ class ReportStore:
                         (report_id,))
                     rows = cur.fetchall()
                     cols = [d[0] for d in cur.description]
-            return [dict(zip(cols, r)) for r in rows]
-        with self._conn() as c:
-            rows = c.execute(
-                "SELECT id, report_id, author, role, body, at "
-                "FROM report_comments WHERE report_id=? ORDER BY id",
-                (report_id,)).fetchall()
-        return [dict(r) for r in rows]
+            items = [dict(zip(cols, r)) for r in rows]
+        else:
+            with self._conn() as c:
+                rows = c.execute(
+                    "SELECT id, report_id, author, role, body, at "
+                    "FROM report_comments WHERE report_id=? ORDER BY id",
+                    (report_id,)).fetchall()
+            items = [dict(r) for r in rows]
+        for item in items:
+            if str(item.get("body") or "").startswith("enc:v1:"):
+                item["body"] = decrypt_text(
+                    item["body"],
+                    associated_data=f"comment:{report_id}")
+        return items
 
     def previous_report(self, report: dict) -> dict | None:
         """Báo cáo kỳ trước cùng project/sprint, tạo trước bản này."""
@@ -834,27 +904,51 @@ class ReportStore:
             request_id = request_id_var.get()
         if target_type is None and report_id:
             target_type, target_id = "report", report_id
-        values = (report_id, action, actor, redact(detail), _now(),
-                  project_id, result, request_id, target_type, target_id)
+        at = _now()
+        entry = {"report_id": report_id, "action": action,
+                 "actor": actor, "detail": redact(detail), "at": at,
+                 "project_id": project_id, "result": result,
+                 "request_id": request_id, "target_type": target_type,
+                 "target_id": target_id}
+        # Patch 12: chuỗi băm — mỗi dòng gắn băm dòng trước; sửa/xóa/
+        # đổi thứ tự bị phát hiện khi kiểm chứng. Trigger chặn sửa/xóa
+        # ở tầng kho; khóa tư vấn (Postgres) tránh hai dòng cùng prev.
         if self.backend == "postgresql":
             with self._pg_conn() as conn:
                 with conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_xact_lock(81112)")
+                    cur.execute(
+                        "SELECT entry_hash FROM audit_log WHERE "
+                        "entry_hash IS NOT NULL ORDER BY id DESC LIMIT 1")
+                    row = cur.fetchone()
+                    prev_hash = row[0] if row and row[0] else GENESIS_HASH
+                    entry_hash = compute_entry_hash(entry, prev_hash)
                     cur.execute(
                         "INSERT INTO audit_log(report_id, action, actor, "
                         "detail, at, project_id, result, request_id, "
-                        "target_type, target_id) VALUES "
-                        "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", values)
+                        "target_type, target_id, prev_hash, entry_hash) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        (*entry.values(), prev_hash, entry_hash))
                 conn.commit()
             return
         with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute(
+                "SELECT entry_hash FROM audit_log WHERE entry_hash "
+                "IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+            prev_hash = row[0] if row and row[0] else GENESIS_HASH
+            entry_hash = compute_entry_hash(entry, prev_hash)
             c.execute(
                 "INSERT INTO audit_log(report_id, action, actor, detail, "
                 "at, project_id, result, request_id, target_type, "
-                "target_id) VALUES (?,?,?,?,?,?,?,?,?,?)", values)
+                "target_id, prev_hash, entry_hash) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (*entry.values(), prev_hash, entry_hash))
 
     def audit_entries(self, report_id: str) -> list[dict]:
         cols = ("id, report_id, action, actor, detail, at, project_id, "
-                "result, request_id, target_type, target_id")
+                "result, request_id, target_type, target_id, prev_hash, "
+                "entry_hash")
         if self.backend == "postgresql":
             with self._pg_conn() as conn:
                 with conn.cursor() as cur:
@@ -907,7 +1001,8 @@ class ReportStore:
                 params.append(visible_actor)
         clause = " AND ".join(where)
         cols = ("id, report_id, action, actor, detail, at, project_id, "
-                "result, request_id, target_type, target_id")
+                "result, request_id, target_type, target_id, prev_hash, "
+                "entry_hash")
         offset = (page - 1) * page_size
         if pg:
             with self._pg_conn() as conn:
@@ -932,6 +1027,99 @@ class ReportStore:
                 "ORDER BY at DESC, id DESC LIMIT ? OFFSET ?",
                 (*params, page_size, offset)).fetchall()
         return [dict(r) for r in rows], total
+
+    def verify_audit_chain(self, limit: int = 10000) -> dict:
+        """Patch 12: kiểm chuỗi băm nhật ký (dòng cũ chưa có băm bỏ qua)."""
+        cols = ("id, report_id, action, actor, detail, at, project_id, "
+                "result, request_id, target_type, target_id, prev_hash, "
+                "entry_hash")
+        if self.backend == "postgresql":
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"SELECT {cols} FROM audit_log WHERE entry_hash "
+                        "IS NOT NULL ORDER BY id LIMIT %s", (limit,))
+                    rows = cur.fetchall()
+                    names = [d[0] for d in cur.description]
+            entries = [dict(zip(names, r)) for r in rows]
+        else:
+            with self._conn() as c:
+                rows = c.execute(
+                    f"SELECT {cols} FROM audit_log WHERE entry_hash "
+                    "IS NOT NULL ORDER BY id LIMIT ?", (limit,)).fetchall()
+            entries = [dict(r) for r in rows]
+        # id tự tăng không nằm trong nội dung băm lúc ghi.
+        result = verify_audit_chain_detailed(
+            [{k: v for k, v in e.items() if k != "id"} for e in entries])
+        result["append_only"] = True
+        result["note"] = ("Chuỗi băm phát hiện sửa/xóa/đổi thứ tự; "
+                          "trigger kho chặn sửa/xóa trực tiếp.")
+        return result
+
+    def audit_counts(self, since_iso: str | None = None) -> dict:
+        """Patch 14: đếm nhật ký theo kết quả/hành động cho cảnh báo."""
+        counts = {"success": 0, "blocked": 0, "failed": 0,
+                  "login_failed": 0, "access_denied": 0, "total": 0}
+        pg = self.backend == "postgresql"
+        ph = "%s" if pg else "?"
+        where = f"WHERE at >= {ph}" if since_iso else ""
+        params = (since_iso,) if since_iso else ()
+        queries = (
+            f"SELECT result, COUNT(*) FROM audit_log {where} "
+            "GROUP BY result",
+            f"SELECT action, COUNT(*) FROM audit_log {where} "
+            "GROUP BY action")
+        rows = []
+        if pg:
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    for query in queries:
+                        cur.execute(query, params)
+                        rows.append(cur.fetchall())
+        else:
+            with self._conn() as c:
+                for query in queries:
+                    rows.append(c.execute(query, params).fetchall())
+        for key, count in rows[0]:
+            if key in counts:
+                counts[key] = int(count)
+            counts["total"] += int(count)
+        for key, count in rows[1]:
+            if key in ("login_failed", "access_denied"):
+                counts[key] = int(count)
+        return counts
+
+    def mfa_last_counter(self, username: str) -> int | None:
+        if self.backend == "postgresql":
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT last_counter FROM auth_mfa_counters "
+                        "WHERE username=%s", (username,))
+                    row = cur.fetchone()
+            return int(row[0]) if row else None
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT last_counter FROM auth_mfa_counters "
+                "WHERE username=?", (username,)).fetchone()
+        return int(row[0]) if row else None
+
+    def save_mfa_counter(self, username: str, counter: int) -> None:
+        if self.backend == "postgresql":
+            with self._pg_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO auth_mfa_counters VALUES (%s,%s,%s) "
+                        "ON CONFLICT (username) DO UPDATE SET "
+                        "last_counter=EXCLUDED.last_counter, "
+                        "updated_at=EXCLUDED.updated_at",
+                        (username, counter, _now()))
+                conn.commit()
+            return
+        with self._conn() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO auth_mfa_counters VALUES (?,?,?)",
+                (username, counter, _now()))
 
     # --- Patch 07: quản trị quyền runtime (đè cấu hình nền) ---
     # AUTH_USERS_JSON/demo vẫn là nền (mật khẩu + quyền gốc); bảng

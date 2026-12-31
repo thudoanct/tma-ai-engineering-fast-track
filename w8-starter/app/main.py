@@ -72,12 +72,24 @@ from app.services.auth import (
     create_access_token,
     hash_refresh_token,
     load_jwt_secret,
+    load_previous_jwt_secret,
     load_users,
     new_refresh_token,
 )
 from app.services.docs_evidence import gather_docs_with_status
 from app.services.export import reports_to_xlsx, rows_to_xlsx
 from app.services.jira_client import JiraAccessDenied, JiraClient, JiraNotFound, JiraUnavailable
+from app.services.mfa_sso import (
+    MfaSsoError,
+    build_authorization_url,
+    create_oidc_state,
+    generate_pkce_pair,
+    load_oidc_config,
+    username_from_claims,
+    verify_oidc_state,
+    verify_totp_counter,
+)
+from app.services.monitoring import build_rollback_plan, evaluate_health
 from app.services.security import REMOVED_LINE, find_injection, is_secret_request, redact, sanitize_untrusted_text
 from app.services.trace import actor_var, request_id_var
 from app.services.workflow import (
@@ -125,7 +137,7 @@ def _env_int(name: str, default: int) -> int:
 def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                users=None, jwt_secret=None, access_ttl_seconds=None,
                refresh_ttl_seconds=None, max_failed_logins=None,
-               lock_seconds=None) -> FastAPI:
+               lock_seconds=None, oidc_exchange=None) -> FastAPI:
     app = FastAPI(title="AI Delivery Assistant - W08 (F01-F04)")
     # Kho chính PostgreSQL khi có DATABASE_URL; db_path truyền rõ
     # (test) hoặc không có DATABASE_URL thì SQLite dự phòng.
@@ -141,6 +153,11 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
     # khi chưa đặt AUTH_USERS_JSON/JWT_SECRET (staging bắt buộc đặt).
     accounts, demo_users = load_users(users)
     secret, demo_secret = load_jwt_secret(jwt_secret)
+    previous_secret = load_previous_jwt_secret()
+    try:
+        oidc_config = load_oidc_config()
+    except MfaSsoError as exc:
+        raise RuntimeError(str(exc)) from exc
     auth_config = {
         "access_ttl": access_ttl_seconds or _env_int(
             "AUTH_ACCESS_TTL_SECONDS", 900),
@@ -156,6 +173,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
     app.state.accounts = accounts
     app.state.auth_config = auth_config
     app.state.metrics = {"requests": 0, "total_latency_ms": 0.0, "by_status": {}}
+    app.state.oidc_flows = {}  # state -> {verifier, nonce, expires_at}
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_request, exc):
@@ -234,7 +252,8 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         # nội dung) để log không bị giả mạo tên người dùng.
         try:
             return authenticate(
-                request.headers.get("authorization"), secret).user
+                request.headers.get("authorization"), secret,
+                previous_secret=previous_secret).user
         except Exception:
             return actor_var.get()
 
@@ -289,7 +308,9 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             projects = PROJECTS
         account = UserAccount(username=base.username,
                               password_hash=base.password_hash,
-                              role=role, projects=projects)
+                              role=role, projects=projects,
+                              mfa_secret=base.mfa_secret,
+                              sso_subjects=base.sso_subjects)
         return account, override, bool(override["disabled"])
 
     def effective_accounts() -> dict:
@@ -312,7 +333,8 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
 
     def principal(authorization: str | None) -> Principal:
         try:
-            user = authenticate(authorization, secret)
+            user = authenticate(authorization, secret,
+                                previous_secret=previous_secret)
         except AuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc),
                                 headers={"WWW-Authenticate": "Bearer"})
@@ -429,9 +451,11 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
     def auth_config_public():
         # Chỉ chế độ demo local mới hiện tài khoản demo để demo lớp;
         # staging đặt AUTH_USERS_JSON/JWT_SECRET thì danh sách rỗng.
+        sso = {"sso_enabled": oidc_config is not None,
+               "mfa_supported": True}
         if not auth_config["demo_mode"]:
-            return {"demo_mode": False, "demo_accounts": []}
-        return {"demo_mode": True, "demo_accounts": [
+            return {"demo_mode": False, "demo_accounts": [], **sso}
+        return {"demo_mode": True, **sso, "demo_accounts": [
             {"username": name, "password": info["password"],
              "role": info["role"], "projects": info["projects"]}
             for name, info in DEMO_USERS.items()]}
@@ -478,9 +502,116 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             raise HTTPException(
                 status_code=403,
                 detail="Tài khoản đã bị khóa; liên hệ quản trị.")
+        # Patch 11: tài khoản bật MFA phải có mã TOTP đúng, chưa dùng.
+        if account.mfa_secret:
+            counter = verify_totp_counter(
+                account.mfa_secret, req.mfa_code or "",
+                last_used_counter=store.mfa_last_counter(account.username))
+            if counter is None:
+                store.record_login_failure(
+                    attempt_key, max_failed=auth_config["max_failed"],
+                    lock_seconds=auth_config["lock_seconds"])
+                audit_system("login_mfa_failed", account.username,
+                             "thiếu hoặc sai mã xác thực hai lớp",
+                             result="blocked", target_type="user",
+                             target_id=account.username)
+                raise HTTPException(
+                    status_code=401,
+                    detail="Cần mã xác thực hai lớp 6 số đúng từ "
+                           "ứng dụng xác thực.")
+            store.save_mfa_counter(account.username, counter)
         store.reset_login_failures(attempt_key)
         actor_var.set(account.username)
         audit_system("login_success", account.username,
+                     f"role={account.role} projects="
+                     f"{','.join(account.projects)}",
+                     target_type="user", target_id=account.username)
+        return issue_session(account)
+
+
+    @app.get("/auth/sso/login")
+    def sso_login():
+        """Patch 11: bắt đầu đăng nhập một lần OIDC (PKCE + state ký)."""
+        if oidc_config is None:
+            raise HTTPException(status_code=404,
+                                detail="Đăng nhập một lần chưa được cấu hình.")
+        state, nonce = create_oidc_state(secret)
+        verifier, challenge = generate_pkce_pair()
+        app.state.oidc_flows[state] = {
+            "verifier": verifier, "nonce": nonce,
+            "expires_at": time.time() + 600}
+        return {"authorization_url": build_authorization_url(
+            oidc_config, state=state, nonce=nonce,
+            code_challenge=challenge)}
+
+    @app.post("/auth/sso/callback")
+    def sso_callback(req: dict):
+        """Đổi mã ủy quyền lấy claims userinfo rồi cấp phiên nội bộ.
+
+        Quyền vai trò/project lấy từ tài khoản nội bộ đã cấp; người
+        lạ từ nhà cung cấp danh tính không tự thành tài khoản.
+        """
+        if oidc_config is None:
+            raise HTTPException(status_code=404,
+                                detail="Đăng nhập một lần chưa được cấu hình.")
+        code = str(req.get("code") or "")
+        state = str(req.get("state") or "")
+        flow = app.state.oidc_flows.pop(state, None)
+        try:
+            verify_oidc_state(state, secret)
+        except MfaSsoError as exc:
+            raise HTTPException(status_code=401, detail=str(exc))
+        if not code or flow is None or flow["expires_at"] < time.time():
+            raise HTTPException(status_code=401,
+                                detail="Luồng đăng nhập một lần đã hết hạn; thử lại.")
+        try:
+            if oidc_exchange is not None:
+                claims = oidc_exchange(code, flow["verifier"], flow["nonce"])
+            else:
+                import httpx
+                token_resp = httpx.post(
+                    oidc_config.resolved_token_endpoint, timeout=15, data={
+                        "grant_type": "authorization_code", "code": code,
+                        "redirect_uri": oidc_config.redirect_uri,
+                        "client_id": oidc_config.client_id,
+                        "client_secret": oidc_config.client_secret,
+                        "code_verifier": flow["verifier"]})
+                token_resp.raise_for_status()
+                access = token_resp.json().get("access_token")
+                info_resp = httpx.get(
+                    oidc_config.resolved_userinfo_endpoint, timeout=15,
+                    headers={"Authorization": f"Bearer {access}"})
+                info_resp.raise_for_status()
+                claims = info_resp.json()
+        except Exception:
+            audit_system("sso_login_failed", "sso",
+                         "đổi mã ủy quyền hoặc đọc userinfo thất bại",
+                         result="blocked", target_type="user")
+            raise HTTPException(status_code=401,
+                                detail="Đăng nhập một lần thất bại; thử lại.")
+        # Ánh xạ subject/email đã đăng ký trước, hoặc tên đăng nhập khớp.
+        subject_values = {str(claims.get(k) or "").strip().lower()
+                          for k in ("sub", "email", "preferred_username")}
+        username = next(
+            (name for name, acc in accounts.items()
+             if subject_values & set(acc.sso_subjects)), None)
+        if username is None:
+            username = username_from_claims(
+                claims, allowed_usernames=list(accounts),
+                username_claims=oidc_config.username_claims)
+        account, _ov, disabled = (effective_account(username)
+                                  if username else (None, None, False))
+        if account is None or disabled:
+            audit_system("sso_login_blocked", username or "unknown",
+                         "tài khoản nội bộ không tồn tại hoặc đã khóa",
+                         result="blocked", target_type="user",
+                         target_id=username)
+            raise HTTPException(
+                status_code=403,
+                detail="Tài khoản chưa được cấp quyền trong hệ thống; "
+                       "liên hệ quản trị.")
+        actor_var.set(account.username)
+        audit_system("sso_login_success", account.username,
                      f"role={account.role} projects="
                      f"{','.join(account.projects)}",
                      target_type="user", target_id=account.username)
@@ -904,6 +1035,18 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             headers={"Content-Disposition":
                      'attachment; filename="nhat-ky-he-thong.xlsx"'})
 
+    @app.get("/audit-logs/verify-chain")
+    def verify_chain(authorization: str | None = Header(default=None)):
+        """Patch 12: kiểm chuỗi băm nhật ký chỉ ghi thêm (quản trị)."""
+        user = principal(authorization)
+        require_admin(user)
+        result = store.verify_audit_chain()
+        audit_system("audit_chain_verified", user.user,
+                     f"checked={result['checked']} ok={result['ok']}",
+                     result="success" if result["ok"] else "failed",
+                     target_type="audit_log")
+        return result
+
     # --- Patch 08: triển khai, sao lưu, khôi phục thử, quay lại ---
     PIPELINE_STEPS = [
         ("lint", "Kiểm tra phong cách mã (ruff)"),
@@ -1008,12 +1151,13 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                 jira_health = bool(health_fn())
             except Exception:
                 jira_health = False
-        alerts = _deployment_alerts(events)
-        if jira_health is False:
-            alerts.append({
-                "level": "warning", "code": "jira_unavailable",
-                "message": "Mock Jira chỉ đọc không phản hồi; báo cáo "
-                           "mới sẽ ghi thiếu bằng chứng Jira."})
+        # Patch 14: giám sát/cảnh báo gộp chỉ số, nhật ký, triển khai.
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        monitoring = evaluate_health(
+            metrics=app.state.metrics, deployment_events=events,
+            audit_counts=store.audit_counts(since),
+            jira_health=jira_health)
+        alerts = monitoring["alerts"]
         return redact({
             "current": current, "steps": steps, "events": events,
             "latest_deployment": latest, "previous_deployment": previous,
@@ -1025,7 +1169,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                                          else "unknown"),
                        "checked_at": datetime.now(
                            ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()},
-            "can_admin": user.is_admin,
+            "can_admin": user.is_admin, "monitoring": monitoring,
             "note": "Kết quả từng bước lấy từ sự kiện CI/quản trị ghi "
                     "vào kho; chưa ghi thì hiện Chưa ghi, không tự "
                     "báo xanh.",
@@ -1171,15 +1315,13 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                 status_code=409,
                 detail="Chưa xác nhận quay lại bản cũ.")
         events = store.list_deployment_events(limit=50)
-        successes = [e for e in events
-                     if e["event_type"] == "deployment"
-                     and e["status"] == "success" and e.get("commit_sha")]
         current = _current_deployment()
-        base_commit = current["commit"]
-        if base_commit == "chưa ghi" and successes:
-            base_commit = successes[0].get("commit_sha")
-        target = next((e for e in successes
-                       if e["commit_sha"] != base_commit), None)
+        # Patch 15: kiểm xác nhận + chọn bản đích bằng module giám sát.
+        plan = build_rollback_plan(
+            confirm=req.confirm, reason=req.reason,
+            deployment_events=events, current_commit=current["commit"],
+            requested_by=user.user)
+        target = plan.get("target")
         if target is None:
             raise HTTPException(
                 status_code=409,
@@ -1201,16 +1343,30 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
                      target_id=str(event["id"]))
         return {"ok": True, "event": redact(event), "target": redact(target),
                 "status": "requested",
-                "instructions": [
-                    "Railway: mở service app > Deployments > chọn bản "
-                    f"commit {target['commit_sha'][:12]} > Redeploy.",
-                    "Hoặc GitHub: tạo commit hoàn tác (revert) trên "
-                    "branch week8 rồi push để CI kiểm tra và deploy lại.",
-                    "Sau đó mở /health và trang Triển khai kiểm tra "
-                    "phiên bản/commit, rồi ghi sự kiện triển khai mới.",
-                ],
+                "instructions": plan.get("instructions") or [],
                 "detail": "Đã ghi yêu cầu quay lại bản cũ. Ứng dụng "
                           "không tự deploy thay quản trị."}
+
+    @app.get("/monitoring")
+    def monitoring(authorization: str | None = Header(default=None)):
+        """Patch 14: sức khỏe + cảnh báo cơ bản cho PM/quản trị."""
+        user = principal(authorization)
+        if user.role not in ("pm", "admin"):
+            raise HTTPException(status_code=403,
+                                detail="Giám sát chỉ PM/quản trị xem được.")
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        health_fn = getattr(jira_client, "health", None)
+        jira_health = None
+        if callable(health_fn):
+            try:
+                jira_health = bool(health_fn())
+            except Exception:
+                jira_health = False
+        return redact(evaluate_health(
+            metrics=app.state.metrics,
+            deployment_events=store.list_deployment_events(limit=50),
+            audit_counts=store.audit_counts(since),
+            jira_health=jira_health))
 
     @app.get("/metrics")
     def metrics(authorization: str | None = Header(default=None)):

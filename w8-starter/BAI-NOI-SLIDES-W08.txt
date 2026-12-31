@@ -7,7 +7,7 @@ Em trình bày bản Tuần 8 hoàn chỉnh của AI Delivery Assistant: F01 h�
 đáp tài liệu có trích dẫn, F02 phân tích sprint từ mock Jira chỉ đọc,
 F03 soạn nháp báo cáo tuần, F04 PM khác duyệt mới gửi. Demo chính bằng
 giao diện, PowerShell chỉ chạy test lấy số. Số phía môi trường là
-pytest 94 passed, bảo mật 10/10, kiểm tra đường thật 39/39; số máy
+pytest 163 passed, bảo mật 10/10, kiểm tra đường thật 39/39; số máy
 học viên và staging em ghi sau khi chạy lại.
 
 Trang 2 — Hệ thống làm gì cho PM
@@ -63,7 +63,7 @@ kiểm tra, rồi Khôi phục thử vào kho tạm đếm đối chiếu mà kh
 kho đang chạy. Quay lại bản cũ phải xác nhận kèm lý do.
 
 Trang 10 — Kiểm chứng và giới hạn
-Số phía môi trường: pytest 94 passed, SEC 10/10, workflow 10/10, cổng
+Số phía môi trường: pytest 163 passed, SEC 10/10, workflow 10/10, cổng
 duyệt 7/7, lỗi gài 3/3, đường thật 39/39; kho giả lập 3.000 bản lọc
 danh sách 0,017 giây. Em nói thẳng giới hạn: gửi mô phỏng, mock Jira
 chỉ đọc, chưa SSO/MFA/email thật; số máy học viên, CI và staging ghi

@@ -102,6 +102,10 @@ class UserAccount:
     password_hash: str
     role: str
     projects: tuple[str, ...] = field(default_factory=tuple)
+    # Patch 11: MFA TOTP tùy chọn theo tài khoản; SSO map subject/email
+    # từ nhà cung cấp danh tính về tài khoản nội bộ đã cấp quyền.
+    mfa_secret: str = ""
+    sso_subjects: tuple[str, ...] = field(default_factory=tuple)
 
     def principal(self) -> Principal:
         return Principal(user=self.username, role=self.role,
@@ -109,7 +113,8 @@ class UserAccount:
 
     def public(self) -> dict:
         return {"user": self.username, "role": self.role,
-                "projects": list(self.projects)}
+                "projects": list(self.projects),
+                "mfa_enabled": bool(self.mfa_secret)}
 
 
 class AuthError(Exception):
@@ -191,9 +196,15 @@ def _parse_users(raw: dict, source: str) -> dict[str, UserAccount]:
                 raise RuntimeError(
                     f"{source}: tài khoản {username} thiếu password")
             password_hash = hash_password(password)
+        mfa_secret = str(info.get("mfa_secret") or "").strip()
+        subjects = info.get("sso_subjects") or []
+        if isinstance(subjects, str):
+            subjects = [subjects]
         users[str(username)] = UserAccount(
             username=str(username), password_hash=password_hash,
-            role=role, projects=projects)
+            role=role, projects=projects, mfa_secret=mfa_secret,
+            sso_subjects=tuple(str(x).strip().lower() for x in subjects
+                               if str(x).strip()))
     return users
 
 
@@ -309,7 +320,16 @@ def verify_access_token(token: str, secret: str, *,
     return payload
 
 
+def load_previous_jwt_secret() -> str:
+    """Patch 12: bí mật ký cũ chỉ để kiểm JWT trong thời gian xoay khóa."""
+    secret = os.getenv("JWT_SECRET_PREVIOUS", "").strip()
+    if secret and len(secret) < 16:
+        raise RuntimeError("JWT_SECRET_PREVIOUS phải dài ít nhất 16 ký tự")
+    return secret
+
+
 def authenticate(authorization: str | None, secret: str, *,
+                 previous_secret: str = "",
                  now: int | None = None) -> Principal:
     """Kiểm header Authorization: Bearer <JWT>. Sai/hết hạn -> AuthError.
 
@@ -321,7 +341,14 @@ def authenticate(authorization: str | None, secret: str, *,
     token = authorization[7:].strip()
     if not token:
         raise AuthError("Mã truy cập trống")
-    payload = verify_access_token(token, secret, now=now)
+    try:
+        payload = verify_access_token(token, secret, now=now)
+    except AuthError:
+        if not previous_secret:
+            raise
+        # Xoay khóa: JWT ký bằng khóa cũ còn hạn vẫn qua trong cửa sổ
+        # chuyển đổi; mã mới luôn ký bằng khóa hiện tại.
+        payload = verify_access_token(token, previous_secret, now=now)
     role = str(payload.get("role", "viewer"))
     if role not in ROLES:
         role = "viewer"

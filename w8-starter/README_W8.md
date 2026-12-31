@@ -15,7 +15,7 @@ và staging** chạy lại cùng lệnh trước khi nộp/demo:
 
 | Kiểm tra | Kết quả phía môi trường |
 |---|---|
-| `python -m pytest -q` | 94 passed |
+| `python -m pytest -q` | 163 passed |
 | `python scripts/run_security_eval.py` | SEC 10/10 PASS |
 | `python scripts/run_workflow_eval.py` + `evaluate_workflow.py` | workflow 10/10, cổng duyệt gửi 7/7, lỗi gài 3/3 |
 | `python scripts/run_all_checks.py` (API + mock Jira thật, kho tạm) | 39/39 PASS |
@@ -130,7 +130,7 @@ python scripts/backup_restore.py restore-test --in sao-luu.json
 ```
 
 `run_all_checks.py` cần API 8000 + mock Jira 8001 đang chạy. Kỳ vọng
-phía môi trường: pytest 94 passed, SEC 10/10, workflow 10/10, cổng
+phía môi trường: pytest 163 passed, SEC 10/10, workflow 10/10, cổng
 duyệt 7/7, lỗi gài 3/3, đường thật 39/39 — ghi số máy học viên sau
 khi chạy lại.
 
@@ -208,8 +208,34 @@ nên không tự deploy thay quản trị và không báo thành công giả.
   thật của PostgreSQL staging do nhà cung cấp đảm nhiệm, cần bật và
   kiểm tra trên Railway.
 - Tài khoản nền cấu hình bằng `AUTH_USERS_JSON`; quản trị chỉnh
-  vai trò/project/khóa lưu kho và áp dụng ngay. Chưa có SSO/MFA/đồng
-  bộ nhân sự.
+  vai trò/project/khóa lưu kho và áp dụng ngay. SSO/MFA cơ bản ở Patch 11; chưa đồng bộ nhân sự tự động.
 - Hỏi tài liệu dùng RAG pgvector khi kho tài liệu sẵn sàng, dự phòng
   manifest đúng project; xếp hạng có khớp từ khóa, citation kiểm
   bằng code, không nguồn thì từ chối.
+
+## Patch 11, 12, 14, 15 — ngân hàng cơ bản
+
+- **Patch 11 MFA/SSO:** tài khoản đặt `mfa_secret` trong
+  `AUTH_USERS_JSON` phải nhập mã TOTP 6 số, mã đã dùng bị chặn phát
+  lại. SSO OIDC bật bằng `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_REDIRECT_URI` (kèm `OIDC_CLIENT_SECRET` nếu nhà cung cấp yêu
+  cầu), dùng PKCE + state ký hết hạn; chỉ subject/email đã đăng ký
+  trong `sso_subjects` hoặc tên đăng nhập khớp tài khoản nội bộ mới
+  được cấp phiên, quyền vẫn lấy từ hệ thống. Chưa đặt OIDC thì nút
+  SSO ẩn và đăng nhập mật khẩu/MFA chạy như cũ.
+- **Patch 12 bí mật/mã hóa/nhật ký:** `JWT_SECRET_PREVIOUS` giữ cửa
+  sổ xoay khóa JWT; `DATA_ENCRYPTION_KEY` (base64 32 byte) mã hóa
+  bình luận AES-256-GCM khi lưu, khóa cũ đọc chuyển tiếp bằng
+  `DATA_ENCRYPTION_KEY_PREVIOUS`. Nhật ký gắn chuỗi băm từng dòng,
+  trigger kho chặn sửa/xóa, quản trị kiểm tại
+  `GET /audit-logs/verify-chain`.
+- **Patch 14 giám sát/cảnh báo:** `GET /monitoring` và thẻ Giám sát
+  trên trang Triển khai gộp lỗi máy chủ, độ trễ, nhật ký bị chặn/
+  thất bại 24 giờ, dây chuyền đỏ, sao lưu cũ/thất bại, Jira không
+  phản hồi thành cảnh báo rõ mức.
+- **Patch 15 lịch sử/quay lại:** lịch sử triển khai giữ phiên bản,
+  commit, người, kết quả, log; quay lại bản cũ bắt buộc xác nhận +
+  lý do, chọn bản thành công trước, ghi yêu cầu và hướng dẫn
+  Redeploy/revert nguyên văn, không báo deploy giả.
+- Patch 13 (hàng đợi/bộ nhớ đệm/tìm kiếm lớn) và Patch 16 (tuân
+  thủ/kiểm thử xâm nhập sâu) để sau theo quyết định phạm vi.

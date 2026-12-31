@@ -516,6 +516,8 @@ def test_store_postgres_selected_by_database_url():
             self._params = params
 
         def fetchone(self):
+            if not self._params:
+                return None  # khóa tư vấn / đầu chuỗi băm nhật ký
             params = rows.get(self._params[0])
             if params is None:
                 return None

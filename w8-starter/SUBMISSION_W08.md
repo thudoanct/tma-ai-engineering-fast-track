@@ -43,7 +43,7 @@ sao lưu/khôi phục thử, kiểm thử hiệu năng và khả năng truy cậ
 
 ## Số kiểm chứng
 
-Phía môi trường làm việc: pytest **94 passed**; security eval
+Phía môi trường làm việc: pytest **163 passed**; security eval
 **10/10**; workflow **10/10**, cổng duyệt gửi **7/7**, lỗi gài
 **3/3**; kiểm tra đường thật API + mock Jira **39/39 PASS**; hiệu
 năng kho giả lập 3.000 báo cáo: danh sách lọc 0,017s, nhật ký
@@ -70,7 +70,7 @@ chạy/push/CI/deploy nguyên văn ở `README_W8.md`.
 
 ## Giới hạn
 
-Gửi mô phỏng, mock Jira chỉ đọc, chưa SSO/MFA/email thật; sao lưu app
+Gửi mô phỏng, mock Jira chỉ đọc, SSO/MFA cơ bản khi cấu hình, chưa email thật; sao lưu app
 là ảnh chụp logic JSON và khôi phục thử kho tạm, sao lưu tự động
 PostgreSQL staging cần bật trên nhà cung cấp; quay lại bản cũ ghi yêu
 cầu có xác nhận và hướng dẫn Redeploy/revert, ứng dụng không tự

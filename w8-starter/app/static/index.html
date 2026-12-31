@@ -121,8 +121,11 @@ pre{background:#102f4c;color:#dbe7f3;padding:14px;border-radius:4px;overflow:aut
         <input id="loginUsername" autocomplete="username" placeholder="Ví dụ: pm-alpha">
         <label for="loginPassword">Mật khẩu</label>
         <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu">
+        <label for="loginMfa">Mã xác thực hai lớp (nếu tài khoản đã bật)</label>
+        <input id="loginMfa" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 số từ ứng dụng xác thực">
       </div>
       <button class="primary" id="btnLogin">Đăng nhập</button>
+      <button class="secondary hidden" id="btnSso" style="width:100%;margin-top:10px">Đăng nhập một lần (SSO)</button>
       <div class="msg" role="alert" id="msgLogin"></div>
       <div class="login-note" id="demoAccounts"></div>
       <div class="login-note">Không chia sẻ mật khẩu. Đăng nhập sai nhiều lần sẽ bị khóa tạm thời.</div>
@@ -548,7 +551,7 @@ function renderSession(){
 }
 setInterval(() => { if (currentUser) renderSession(); }, 1000);
 
-const AUDIT_NAMES = {created:"Đã tạo", submitted:"Đã trình duyệt", approved:"Đã duyệt", rejected:"Đã từ chối", revised:"Đã mở bản sửa", sent:"Đã gửi", assigned:"Đã gán người duyệt", commented:"Đã bình luận", freshness_checked:"Đã kiểm tra dữ kiện", refreshed:"Đã tạo lại nội dung", scheduled_created:"Lịch tự tạo", send_blocked:"Gửi bị chặn", approve_blocked:"Duyệt bị chặn", reject_blocked:"Từ chối bị chặn", submit_blocked:"Trình duyệt bị chặn", revise_blocked:"Mở bản sửa bị chặn", refresh_blocked:"Tạo lại bị chặn", send_blocked_fact_check:"Gửi bị chặn vì kiểm fact", bulk_approve_blocked_fact_check:"Duyệt hàng loạt bị chặn vì kiểm fact", approve_blocked_self:"Tự duyệt bị chặn", reject_blocked_self:"Tự từ chối bị chặn", login_success:"Đăng nhập thành công", login_failed:"Đăng nhập sai", login_locked:"Đăng nhập khi khóa tạm", login_blocked_locked:"Tài khoản khóa bị chặn đăng nhập", logout:"Đăng xuất", logout_all:"Đăng xuất mọi thiết bị", session_revoked:"Thu hồi phiên", refresh_reuse_blocked:"Dùng lại mã làm mới bị chặn", access_denied:"Truy cập trái quyền bị chặn", user_access_changed:"Cấp/thu hồi quyền", user_locked:"Khóa tài khoản", user_unlocked:"Mở khóa tài khoản", user_access_reset:"Đặt lại quyền", permission_matrix_exported:"Xuất ma trận quyền", audit_log_exported:"Xuất nhật ký", reports_exported:"Xuất Excel báo cáo", ask_answered:"Hỏi tài liệu có citation", ask_no_source:"Hỏi tài liệu không nguồn", ask_blocked:"Hỏi tài liệu bị chặn", ask_blocked_secret:"Xin bí mật bị chặn", ask_blocked_injection:"Lệnh độc bị chặn", tool_executed:"Gọi tool chỉ đọc", tool_blocked:"Gọi tool bị chặn", tool_write_blocked:"Ghi Jira bị chặn", comment_blocked_secret:"Bình luận bí mật bị chặn", bulk_approve:"Duyệt hàng loạt", schedule_saved:"Lưu lịch tự tạo", deployment_recorded:"Ghi sự kiện triển khai", backup_created:"Sao lưu", backup_failed:"Sao lưu thất bại", restore_tested:"Khôi phục thử", rollback_requested:"Yêu cầu quay lại bản cũ"};
+const AUDIT_NAMES = {created:"Đã tạo", submitted:"Đã trình duyệt", approved:"Đã duyệt", rejected:"Đã từ chối", revised:"Đã mở bản sửa", sent:"Đã gửi", assigned:"Đã gán người duyệt", commented:"Đã bình luận", freshness_checked:"Đã kiểm tra dữ kiện", refreshed:"Đã tạo lại nội dung", scheduled_created:"Lịch tự tạo", send_blocked:"Gửi bị chặn", approve_blocked:"Duyệt bị chặn", reject_blocked:"Từ chối bị chặn", submit_blocked:"Trình duyệt bị chặn", revise_blocked:"Mở bản sửa bị chặn", refresh_blocked:"Tạo lại bị chặn", send_blocked_fact_check:"Gửi bị chặn vì kiểm fact", bulk_approve_blocked_fact_check:"Duyệt hàng loạt bị chặn vì kiểm fact", approve_blocked_self:"Tự duyệt bị chặn", reject_blocked_self:"Tự từ chối bị chặn", login_success:"Đăng nhập thành công", login_failed:"Đăng nhập sai", login_locked:"Đăng nhập khi khóa tạm", login_blocked_locked:"Tài khoản khóa bị chặn đăng nhập", logout:"Đăng xuất", logout_all:"Đăng xuất mọi thiết bị", session_revoked:"Thu hồi phiên", refresh_reuse_blocked:"Dùng lại mã làm mới bị chặn", access_denied:"Truy cập trái quyền bị chặn", user_access_changed:"Cấp/thu hồi quyền", user_locked:"Khóa tài khoản", user_unlocked:"Mở khóa tài khoản", user_access_reset:"Đặt lại quyền", permission_matrix_exported:"Xuất ma trận quyền", audit_log_exported:"Xuất nhật ký", reports_exported:"Xuất Excel báo cáo", ask_answered:"Hỏi tài liệu có citation", ask_no_source:"Hỏi tài liệu không nguồn", ask_blocked:"Hỏi tài liệu bị chặn", ask_blocked_secret:"Xin bí mật bị chặn", ask_blocked_injection:"Lệnh độc bị chặn", tool_executed:"Gọi tool chỉ đọc", tool_blocked:"Gọi tool bị chặn", tool_write_blocked:"Ghi Jira bị chặn", comment_blocked_secret:"Bình luận bí mật bị chặn", bulk_approve:"Duyệt hàng loạt", schedule_saved:"Lưu lịch tự tạo", deployment_recorded:"Ghi sự kiện triển khai", backup_created:"Sao lưu", backup_failed:"Sao lưu thất bại", restore_tested:"Khôi phục thử", rollback_requested:"Yêu cầu quay lại bản cũ", login_mfa_failed:"Mã xác thực hai lớp sai", sso_login_success:"Đăng nhập một lần thành công", sso_login_blocked:"Đăng nhập một lần bị chặn", sso_login_failed:"Đăng nhập một lần thất bại", audit_chain_verified:"Kiểm chuỗi băm nhật ký"};
 function auditDetail(a){
   let d = String(a.detail || "");
   d = d.replace(/^project=/, "Project ").replace(/^reviewer=/, "Người duyệt ")
@@ -715,8 +718,9 @@ async function doLogin(){
   $("btnLogin").disabled = true;
   $("btnLogin").textContent = "Đang đăng nhập…";
   try {
+    const mfa = $("loginMfa").value.trim();
     const {status, data} = await rawCall("POST", "/auth/login",
-      {username, password}, null);
+      {username, password, ...(mfa ? {mfa_code: mfa} : {})}, null);
     if (status !== 200){
       showMsg($("msgLogin"),
         `Không đăng nhập được (${status}): ${data.detail || "tên đăng nhập hoặc mật khẩu không đúng"}`, false);
@@ -741,6 +745,24 @@ async function doLogin(){
   }
 }
 $("btnLogin").onclick = doLogin;
+$("btnSso").onclick = async () => {
+  const {status, data} = await rawCall("GET", "/auth/sso/login", null, null);
+  if (status === 200 && data.authorization_url) location.href = data.authorization_url;
+  else showMsg($("msgLogin"), `Đăng nhập một lần chưa sẵn sàng (${status}).`, false);
+};
+// Quay về từ nhà cung cấp danh tính: đổi mã lấy phiên rồi xóa mã khỏi URL.
+(async () => {
+  const q = new URLSearchParams(location.search);
+  if (!q.get("code") || !q.get("state")) return;
+  const {status, data} = await rawCall("POST", "/auth/sso/callback",
+    {code: q.get("code"), state: q.get("state")}, null);
+  history.replaceState(null, "", location.pathname);
+  if (status !== 200){ showMsg($("msgLogin"), `Đăng nhập một lần thất bại (${status}): ${data.detail || ""}`, false); return; }
+  accessToken = data.access_token; refreshToken = data.refresh_token;
+  accessExpiresAt = data.expires_at; sessionExpiresAt = data.refresh_expires_at;
+  const me = await call("GET", "/me");
+  if (me.status === 200) enterApp(me.data);
+})();
 $("loginPassword").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
 $("loginUsername").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
 $("btnLogout").onclick = async () => {
@@ -750,6 +772,7 @@ $("btnLogout").onclick = async () => {
 async function loadDemoAccounts(){
   try {
     const {status, data} = await rawCall("GET", "/auth/config", null, null);
+    if (status === 200 && data.sso_enabled) $("btnSso").classList.remove("hidden");
     if (status === 200 && data.demo_mode && (data.demo_accounts || []).length){
       $("demoAccounts").innerHTML =
         "<b>Tài khoản demo local</b> (chỉ máy local; staging đặt AUTH_USERS_JSON + JWT_SECRET thì không dùng các tài khoản này):" +
@@ -1407,8 +1430,17 @@ async function loadDeploy(){
     <td>${esc(fmtDate(e.created_at))}</td><td>${esc(e.actor)}</td>
     <td><span class="pill ${e.status === "success" ? "ok" : e.status === "failed" ? "rejected" : "pending"}">${esc(STEP_STATUS[e.status]?.[0] || e.status)}</span></td>
     <td>${esc(e.detail || "")}${e.log_url ? `<br><a href="${esc(e.log_url)}" target="_blank" rel="noopener">Log chi tiết (đã che bí mật)</a>` : ""}</td></tr>`).join("");
+  const mon = data.monitoring || {};
+  const monSummary = mon.summary || {};
   $("deployBody").innerHTML = `
     ${alerts}
+    <div class="card"><h2>Giám sát và cảnh báo</h2>
+      <div class="list-row"><span>Trạng thái sức khỏe</span><b>${esc(mon.label || mon.status || "chưa có dữ kiện")}</b></div>
+      <div class="list-row"><span>Cảnh báo đang mở</span><b>${esc((mon.alerts || []).length)}</b></div>
+      <div class="list-row"><span>Yêu cầu / lỗi máy chủ</span><span>${esc(monSummary.metrics?.requests ?? "—")} / ${esc(monSummary.metrics?.errors_5xx ?? "—")}</span></div>
+      <div class="list-row"><span>Nhật ký bị chặn / thất bại 24 giờ</span><span>${esc(monSummary.audit_counts?.blocked ?? "—")} / ${esc(monSummary.audit_counts?.failed ?? "—")}</span></div>
+      <p class="muted small mt">Cảnh báo gồm dây chuyền đỏ, sao lưu cũ/thất bại, Jira không phản hồi, lỗi máy chủ, độ trễ và đăng nhập sai nhiều. Lịch sử triển khai và quay lại bản cũ có xác nhận ở bên dưới.</p>
+    </div>
     <div class="grid2">
       <div class="card"><h2>Phiên bản đang chạy</h2>
         <div class="list-row"><span>Phiên bản</span><b>${esc(cur.version)}</b></div>

@@ -73,7 +73,7 @@ luận/file sao lưu.
 ## Kiểm chứng bảo mật
 
 Phía môi trường: security eval SEC-01..SEC-10 **10/10 PASS**, pytest
-**94 passed** (gồm trái quyền, tự duyệt, phiên hết hạn/thu hồi, xuất
+**163 passed** (gồm trái quyền, tự duyệt, phiên hết hạn/thu hồi, xuất
 chéo project, tool ghi Jira, lệnh độc, xin bí mật, khóa tài khoản,
 nhật ký/log che bí mật). Chờ chạy lại trên máy học viên và staging;
 số staging/CI ghi sau khi đẩy branch `week8`.
