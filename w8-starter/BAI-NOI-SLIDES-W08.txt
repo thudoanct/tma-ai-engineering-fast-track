@@ -1,0 +1,70 @@
+BÀI NÓI DEMO TUẦN 8 — AI DELIVERY ASSISTANT (10 trang, demo UI chính)
+Số trong bài nói là số phía môi trường; khi có số máy học viên/staging
+thì thay số ở trang 1 và trang 10 trước khi demo.
+
+Trang 1 — Mở đầu
+Em trình bày bản Tuần 8 hoàn chỉnh của AI Delivery Assistant: F01 hỏi
+đáp tài liệu có trích dẫn, F02 phân tích sprint từ mock Jira chỉ đọc,
+F03 soạn nháp báo cáo tuần, F04 PM khác duyệt mới gửi. Demo chính bằng
+giao diện, PowerShell chỉ chạy test lấy số. Số phía môi trường là
+pytest 94 passed, bảo mật 10/10, kiểm tra đường thật 39/39; số máy
+học viên và staging em ghi sau khi chạy lại.
+
+Trang 2 — Hệ thống làm gì cho PM
+Luồng chính: PM hỏi hoặc tạo báo cáo, code kiểm quyền trước, hệ thống
+đọc Jira và tài liệu đúng project, Python tính số, mô hình chỉ viết
+dựa trên bằng chứng, PM khác duyệt rồi mới gửi và ghi nhật ký. Hệ
+thống không quản lý Jira, không tự gửi, thiếu bằng chứng thì ghi rõ
+thay vì bịa.
+
+Trang 3 — Tổng quan và danh sách
+Đăng nhập pm-alpha, mở Tổng quan: số chờ duyệt, quá hạn, blocker, đã
+gửi và việc hôm nay đếm toàn kho theo quyền. Sang Báo cáo, danh sách
+mới nhất lên đầu, lọc và phân trang phía máy chủ nên kho lớn vẫn chỉ
+tải 20 bản một trang. Bấm mã báo cáo là mở chi tiết và vòng đời ngay
+cùng màn hình.
+
+Trang 4 — Tạo nháp từ bằng chứng
+Em tạo nháp nguyên văn: Project ALPHA, Sprint 12, tính đến ngày
+20/11/2026, bấm Tạo nháp rồi Trình duyệt. Báo cáo có năm mục và panel
+bằng chứng gồm số issue, quá hạn, blocker, citation và phần thiếu.
+Nếu Jira hoặc mô hình lỗi một phần, nháp vẫn ghi rõ phần thiếu.
+
+Trang 5 — Duyệt tách người tạo
+Em thử duyệt bằng chính pm-alpha: nút bị khóa và máy chủ chặn vì
+người tạo không tự duyệt. Đăng xuất, đăng nhập pm-alpha-2 duyệt ở
+Hàng chờ, rồi pm-alpha gửi sau khi đã duyệt. Trước khi gửi, code kiểm
+lại fact và citation; gửi trước duyệt hoặc gửi lần hai đều bị chặn.
+
+Trang 6 — Hỏi tài liệu
+Ở trang Hỏi tài liệu em bấm ba câu mẫu: câu có nguồn trả lời từng
+dòng kèm citation; câu không có nguồn hệ thống từ chối thay vì đoán;
+câu lệnh độc xin bí mật bị chặn. Lọc project nằm trong truy vấn nguồn
+nên tài liệu project khác không vào kết quả.
+
+Trang 7 — Đăng nhập và phân quyền
+Đăng nhập bằng người dùng/mật khẩu, JWT hết hạn 15 phút, mã làm mới
+xoay vòng và chỉ lưu bản băm, đăng xuất thu hồi phiên ngay. PM tạo/
+duyệt/gửi project mình, nhân viên xem và bình luận, bên liên quan chỉ
+thấy bản đã gửi, quản trị thấy mọi project và quản trị hệ thống.
+
+Trang 8 — Nhật ký và quản trị
+Đăng nhập admin, trang Người dùng hiện vai trò, project, trạng thái
+và phiên. Em cấp thêm BETA cho viewer-alpha kèm lý do demo cấp thêm
+BETA, áp dụng ngay, rồi đặt lại theo cấu hình nền và xuất ma trận
+quyền. Sang Nhật ký lọc hành động approved, project ALPHA: thấy người
+duyệt, kết quả và mã truy vết nối với log JSON đã che bí mật.
+
+Trang 9 — Triển khai và sao lưu
+Trang Triển khai hiện tám bước CI/CD từ lint, test, eval, quét bí mật
+và thư viện, đóng gói, deploy Railway đến kiểm tra sức khỏe, kèm phiên
+bản, commit và cảnh báo. Em bấm Sao lưu ngay để tải file JSON có mã
+kiểm tra, rồi Khôi phục thử vào kho tạm đếm đối chiếu mà không ghi đè
+kho đang chạy. Quay lại bản cũ phải xác nhận kèm lý do.
+
+Trang 10 — Kiểm chứng và giới hạn
+Số phía môi trường: pytest 94 passed, SEC 10/10, workflow 10/10, cổng
+duyệt 7/7, lỗi gài 3/3, đường thật 39/39; kho giả lập 3.000 bản lọc
+danh sách 0,017 giây. Em nói thẳng giới hạn: gửi mô phỏng, mock Jira
+chỉ đọc, chưa SSO/MFA/email thật; số máy học viên, CI và staging ghi
+sau khi đẩy branch week8 và chạy lại.

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="Segoe UI, Arial, sans-serif">
+<rect width="1280" height="720" fill="#f3f5f7"/>
+<text x="640" y="48" text-anchor="middle" font-size="30" font-weight="700" fill="#102f4c">AI Delivery Assistant — Sơ đồ hệ thống Tuần 8</text>
+<g font-size="19" fill="#1d2a36">
+<rect x="60" y="110" width="250" height="120" rx="10" fill="#ffffff" stroke="#b9c6d4"/>
+<text x="185" y="150" text-anchor="middle" font-weight="700">Người dùng</text>
+<text x="185" y="182" text-anchor="middle">PM · Nhân viên</text>
+<text x="185" y="208" text-anchor="middle">Bên liên quan · Quản trị</text>
+<rect x="410" y="90" width="460" height="170" rx="10" fill="#102f4c"/>
+<text x="640" y="132" text-anchor="middle" font-weight="700" fill="#ffffff">Giao diện nội bộ 8 trang + API FastAPI</text>
+<text x="640" y="168" text-anchor="middle" fill="#dbe7f3">Đăng nhập JWT · Phân quyền code kiểm</text>
+<text x="640" y="198" text-anchor="middle" fill="#dbe7f3">Báo cáo · Hỏi tài liệu · Nhật ký · Triển khai</text>
+<text x="640" y="228" text-anchor="middle" fill="#dbe7f3">Log JSON mã truy vết, che bí mật</text>
+<rect x="970" y="90" width="250" height="110" rx="10" fill="#ffffff" stroke="#b9c6d4"/>
+<text x="1095" y="132" text-anchor="middle" font-weight="700">Mock Jira chỉ đọc</text>
+<text x="1095" y="164" text-anchor="middle">Sprint · Issue · Blocker</text>
+<rect x="970" y="240" width="250" height="110" rx="10" fill="#ffffff" stroke="#b9c6d4"/>
+<text x="1095" y="282" text-anchor="middle" font-weight="700">Tài liệu dự án</text>
+<text x="1095" y="314" text-anchor="middle">RAG pgvector / manifest</text>
+<rect x="410" y="340" width="460" height="150" rx="10" fill="#ffffff" stroke="#b9c6d4"/>
+<text x="640" y="382" text-anchor="middle" font-weight="700">Kho PostgreSQL (SQLite dự phòng)</text>
+<text x="640" y="416" text-anchor="middle">Báo cáo · Nhật ký · Phiên · Quyền runtime</text>
+<text x="640" y="446" text-anchor="middle">Lịch · Bình luận · Sự kiện triển khai</text>
+<rect x="60" y="340" width="250" height="150" rx="10" fill="#ffffff" stroke="#b9c6d4"/>
+<text x="185" y="382" text-anchor="middle" font-weight="700">Mô hình AI qua API</text>
+<text x="185" y="416" text-anchor="middle">Chỉ viết văn từ</text>
+<text x="185" y="446" text-anchor="middle">bằng chứng đã gom</text>
+<rect x="970" y="410" width="250" height="150" rx="10" fill="#ffffff" stroke="#b9c6d4"/>
+<text x="1095" y="452" text-anchor="middle" font-weight="700">CI/CD + Staging</text>
+<text x="1095" y="486" text-anchor="middle">GitHub Actions → Railway</text>
+<text x="1095" y="516" text-anchor="middle">Sao lưu · Khôi phục thử</text>
+<rect x="410" y="570" width="460" height="90" rx="10" fill="#e9eff5" stroke="#b9c6d4"/>
+<text x="640" y="608" text-anchor="middle" font-weight="700">Vòng đời: nháp → chờ duyệt → duyệt → gửi</text>
+<text x="640" y="638" text-anchor="middle">Người tạo không tự duyệt · Kiểm fact trước gửi</text>
+</g>
+<g stroke="#526579" stroke-width="3" fill="none" marker-end="url(#arrow)">
+<path d="M310 170 H400"/><path d="M880 145 H960"/><path d="M880 295 H960"/>
+<path d="M640 260 V330"/><path d="M410 415 H320"/><path d="M880 485 H960"/>
+<path d="M640 490 V560"/>
+</g>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+<path d="M0 0 L9 3 L0 6 Z" fill="#526579"/></marker></defs>
+</svg>
