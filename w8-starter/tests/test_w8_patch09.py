@@ -6,8 +6,8 @@ import sys
 import time
 from pathlib import Path
 
-from tests.test_w7_security import CREATE, make_client, manifest  # noqa: F401
 import tests.test_w7_security as w7
+from tests.test_w7_security import CREATE, make_client
 
 ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")

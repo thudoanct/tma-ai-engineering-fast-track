@@ -40,13 +40,13 @@ from pydantic import ValidationError
 
 from app.schemas import (
     ApproveRequest,
-    ConfirmActionRequest,
-    DeploymentEventRequest,
     AskRequest,
     AssignRequest,
     BulkApproveRequest,
     CommentRequest,
+    ConfirmActionRequest,
     CreateReportRequest,
+    DeploymentEventRequest,
     IssueDetailsArgs,
     LoginRequest,
     ProjectInfoArgs,
@@ -78,10 +78,8 @@ from app.services.auth import (
 from app.services.docs_evidence import gather_docs_with_status
 from app.services.export import reports_to_xlsx, rows_to_xlsx
 from app.services.jira_client import JiraAccessDenied, JiraClient, JiraNotFound, JiraUnavailable
+from app.services.security import REMOVED_LINE, find_injection, is_secret_request, redact, sanitize_untrusted_text
 from app.services.trace import actor_var, request_id_var
-from app.services.security import (
-    REMOVED_LINE, find_injection, is_secret_request, redact,
-    sanitize_untrusted_text)
 from app.services.workflow import (
     ConflictError,
     NotFoundError,
@@ -489,7 +487,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
         return issue_session(account)
 
     @app.post("/auth/refresh")
-    def refresh(req: RefreshRequest):
+    def refresh_session(req: RefreshRequest):
         refresh_hash = hash_refresh_token(req.refresh_token)
         session = store.find_session_by_refresh_hash(refresh_hash)
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -1709,7 +1707,7 @@ def create_app(db_path=None, jira=None, llm_fn=None, manifest_path=None,
             raise HTTPException(status_code=403, detail=redact(str(exc)))
 
     @app.post("/reports/{report_id}/refresh")
-    def refresh(report_id: str,
+    def refresh_report_endpoint(report_id: str,
                 authorization: str | None = Header(default=None)):
         """PM tạo lại nội dung draft/rejected từ dữ kiện mới."""
         user = principal(authorization)
@@ -2077,4 +2075,17 @@ a['action'] + ' bởi ' + a['actor'] for a in store.audit_entries(report_id)))}
     return app
 
 
-app = create_app()
+
+# App toàn cục tạo lười (lazy): chỉ dựng khi uvicorn lấy app.main:app.
+# Import app.main trong test/eval không tự tạo reports.db, nên bước
+# quét bí mật trong CI (test ! -f reports.db) không đỏ oan.
+_app = None
+
+
+def __getattr__(name):
+    global _app
+    if name == "app":
+        if _app is None:
+            _app = create_app()
+        return _app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

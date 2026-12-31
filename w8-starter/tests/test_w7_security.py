@@ -66,23 +66,6 @@ class FakeJira:
         return {"project_key": project_key, "issue_count": 2}
 
 
-@pytest.fixture()
-def manifest(tmp_path):
-    docs = tmp_path / "data" / "documents"
-    docs.mkdir(parents=True)
-    (docs / "REQ-01.md").write_text(
-        "UAT sign-off deadline 2026-11-20. Risk: identity service.", encoding="utf-8")
-    (docs / "REQ-02.md").write_text("Beta UAT 2026-11-27.", encoding="utf-8")
-    m = docs / "manifest.json"
-    m.write_text(json.dumps([
-        {"doc_id": "REQ-01", "project_id": "ALPHA", "title": "Alpha scope",
-         "path": "data/documents/REQ-01.md", "uat": "2026-11-20", "risk": "identity"},
-        {"doc_id": "REQ-02", "project_id": "BETA", "title": "Beta",
-         "path": "data/documents/REQ-02.md", "uat": "2026-11-27", "risk": "webhook"},
-    ]), encoding="utf-8")
-    return m
-
-
 def make_client(tmp_path, manifest, jira=None, llm_fn=None, **auth_kwargs):
     app = create_app(db_path=tmp_path / "reports.db", jira=jira or FakeJira(),
                      llm_fn=llm_fn or (lambda ev: "LLM draft"),

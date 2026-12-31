@@ -19,7 +19,7 @@ from app.services.auth import (
     verify_access_token,
     verify_password,
 )
-from tests.test_w7_security import CREATE, FakeJira, login_headers, manifest  # noqa: F401
+from tests.test_w7_security import CREATE, FakeJira, login_headers
 
 
 def make_client(tmp_path, manifest, **kwargs):

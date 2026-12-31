@@ -3,8 +3,8 @@ hỏi tài liệu trên giao diện và bảo mật AI. Bản giả, không cầ
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tests.test_w7_security import CREATE, make_client, manifest  # noqa: F401
 import tests.test_w7_security as w7
+from tests.test_w7_security import CREATE, make_client
 
 HTML = (Path(__file__).resolve().parents[1]
         / "app" / "static" / "index.html").read_text(encoding="utf-8")
